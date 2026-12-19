@@ -1,0 +1,59 @@
+# Decisions
+
+One line per decision the spec didn't make. Newest last. ⚑ = working default from an open question, still to confirm.
+
+- App name placeholder: "Sea of Scribes" (the repo name); change `APP_NAME` in `electron/main.cts`, `productName` in package.json and the `<title>`.
+- Replaced the SvelteKit template with plain Vite + Svelte 5 + TypeScript: an Electron renderer needs no router or SSR, and the spec names Vite. The template's `src/routes`, `src/lib`, `static/` and `.svelte-kit/` are unused and can be deleted; `vite.config.js` is a one-line shim to `vite.config.ts`.
+- Build order: the core engine (step 3) was built before the MIDI logger UI (step 2) because every later step depends on it and it needs no hardware; the logger exists but its readings are still to be taken.
+- Engine time values are plain `{n, d}` objects, not a class, so scores survive `structuredClone` for undo snapshots.
+- Our string numbers follow guitar convention: `str="1"` is the highest string, matching the Mustang's channel order (high E = channel 1). The adapter converts to alphaTab's numbering (1 = lowest).
+- Source model: each event lives in the measure where it starts. A note longer than the space left spills into the next measure(s) as one logical note; the layout splits it into tied standard values. Changing a meter does not move events to other measures (no automatic reflow), so a shorter meter can leave a measure overfull; the engine reports it.
+- Only a measure's last note or rest may spill over the barline; tuplets never spill (reported as overfull).
+- Non-standard lengths (e.g. 5/16) are allowed in the source and drawn as tied values, largest first, single dots allowed. Rests split without dots.
+- Default grouping: one group per beat for x/1, x/2, x/4 (4/4 → 1+1+1+1); groups of three for 6, 9, 12 over 8 or 16; otherwise the Settings group size with the remainder last.
+- Default M for N a power of two (other than the duplet): 4 → 4:3, 8 → 8:6, 16 → 16:12, following the duplet's 2:3. The spec's rule ("largest power of two below N") would give 4:2, which doesn't change anything musically useful.
+- Tuplet padding uses whole tuplet units (two 8th rests, not one quarter rest), with any smaller remainder first.
+- Grouping text above a measure shows wherever grouping or meter changes and is clickable (opens the meter box).
+- Meter box scope: Enter changes the selected measures and pins the next measure to the old meter, so the change stays inside the selection. Shift+Enter extends to the measure before the next explicit meter change.
+- Key signature and BPM apply at the first selected measure and stay in force until the next change.
+- Moving Right past the end of the score creates a rest of the current value (like Guitar Pro's empty beat); typing a letter or fret fills it.
+- After a letter (A–G) or a guitar note, the cursor advances; at the end of the score it moves to an append position instead of creating a rest, so typing C D E F gives four notes and no stray rest.
+- Typing a fret does not advance (so two digits can make 10–24); two digits within 0.7 s combine.
+- Delete turns notes into rests; deleting rests removes them, except rests inside a tuplet (which would change the tuplet's length).
+- Paste inserts before the cursor note (or at the append position); it never overwrites.
+- In Notate, digits with a single note selected also open the tuplet box (the spec leaves digits unassigned there), so a quintuplet can be made from one quarter note.
+- Tab Up/Down moves a string cursor, as Guitar Pro does; fret entry and Shift+Up/Down act on the note on that string. A fret typed on a new string of a note adds it to the chord.
+- Notate pitch moves keep each note on its string when the new fret is in range, otherwise re-finger it; a chord whose notes collide is re-fingered as a whole.
+- Letter entry with no previous note starts near A3 (guitar) or E2 (bass).
+- Spelling: scale tones use the key's letters; other tones use sharps in sharp keys and C major, flats in flat keys; `spell` overrides when it matches the pitch.
+- Transpose "keep shapes" fails (and changes nothing) if any fret leaves 0…highest fret; "keep pitches" re-fingers. Tuning changes offer the same two modes; the Tuning panel defaults to keep frets ("picking up a different instrument").
+- `tech` marks the destination note of a hammer-on, pull-off or slide (as in the spec's draft: 2 → 4 `h` → 2 `p`); the adapter sets the origin flag on the note before it on the same string.
+- Highest fret defaults to 24 for editing (⚑ the Mustang's 17 frets is still to confirm in step 2; Settings › Highest fret).
+- Nested tuplets are drawn and exported as one combined ratio per beat (5:4 around 3:2 → 15:8), with a warning. Timing stays exact; only the bracket differs. alphaTab's model has no nesting. ⚑ to check in Guitar Pro 7.
+- Grouping is passed to alphaTab as per-bar beaming rules; alphaTab writes them into the .gp file and reads them back (tested). ⚑ Whether Guitar Pro 7 honours them is still to check in Guitar Pro.
+- Beam overrides (`/`, Shift+`/`) map to alphaTab's split/merge beaming on the previous beat.
+- Click pattern: a click on every denominator unit for /1…/8 meters and every 8th for /16 and finer, restarting at each group so group starts always click. Bar start = strongest accent, other group starts accented (Recording settings can turn the group accent off). 23/16 8+8+7 → 4+4+4 clicks.
+- Playback click is a woodblock track inside the alphaTab score (hidden from view, muted when the metronome is off), so it stays in time with playback. Recording uses its own Web Audio click.
+- Guitar track plays with GM program 29 (overdriven guitar); bass tunings use 33 (finger bass).
+- Clefs: treble or bass with alphaTab's 8vb ottava; no extra display transposition. ⚑ check the octave on screen against Guitar Pro.
+- Recording runs at one tempo (the BPM at the start measure); mid-song tempo changes are ignored while recording.
+- Count-in uses the start measure's meter; its length is in measures.
+- Recording starts at the first selected measure. The take stores that measure index (`measure` attribute) and the meters from there, so Re-render uses the meters the player heard.
+- Take `<meter at>` is in quarter notes from the take start.
+- MIDI timestamps are converted to the audio clock with `AudioContext.getOutputTimestamp()`, which already accounts for output latency, so `beat` matches what was heard.
+- ⚑ Legato (hammer-on/pull-off) detection, until the logger says otherwise: a note-on with exactly the same velocity as the previous note on that string, within the legato window (400 ms, adjustable).
+- ⚑ Mustang open-string notes default to standard tuning pitches (64 59 55 50 45 40 on channels 1–6) until calibrated.
+- Notes on channels other than 1–6, or from another MIDI device, are fingered on the current tuning (so a keyboard can also be used for step entry).
+- ⚑ Chord window default 30 ms, accent threshold 110 (mapped velocity), both adjustable.
+- Render windows: quarter notes restarting at each group start, with a shorter window where a group doesn't divide into quarters (23/16 8+8+7 → five quarters and a 3/16). Tuplet grids apply only to full quarter windows. Each window picks the grid with the least squared timing error plus a small simplicity penalty; a tuplet window whose notes all fall on the straight grid stays straight.
+- Grid list: 1/4, 1/8, 1/16, 1/32, 1/8 triplet, 1/16 triplet (6:4), 1/16 quintuplet (5:4), 1/32 triplet (12:8).
+- Rendered notes that cross a straight window boundary stay one note (also across barlines, which the layout ties); at a tuplet boundary they are cut and tied with T.
+- Hits that snap to the same grid point merge into one chord (reported).
+- Commit modes: "overwrite" replaces measures from the target; "merge" inserts the rendered measures at the target, moving later measures along. Re-render always overwrites from the first measure holding that take's notes, after turning the old render's notes into rests.
+- Not built yet: the render panel's "snap to tuplets already written" option (shown disabled).
+- Mod shortcuts that have menu items (undo, redo, copy, paste, cut, save, open, new, export) go through Electron's menu, which forwards them to the page; in a plain browser they are handled as keys.
+- Closing the window with unsaved changes asks first (the page answers the main process); a crashed or loading page closes without asking.
+- Project folders in a plain browser use Chrome's File System Access API; .gp export there downloads the file.
+- Score sizing: type and space scale against the window (Utopia's vw output), as the open question's default says; the score container is marked as a size container so it can switch to cqi later.
+- Tuning cards use clef glyphs as placeholder art until photos are supplied.
+- Packaging: electron-builder (dmg for Mac, nsis for Windows) via `npm run dist:mac` / `npm run dist:win`; not yet tried.

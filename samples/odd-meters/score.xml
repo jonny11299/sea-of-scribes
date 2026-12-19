@@ -1,0 +1,35 @@
+<score version="0.1">
+  <tuning id="drop-d" strings="D2 A2 D3 G3 B3 E4"/>
+  <track name="Guitar" tuning="drop-d">
+    <measure time="23/16" group="8+8+7" bpm="140" key="2#">
+      <note dur="1/8" str="6" fret="0" accent="true"/>
+      <tuplet n="3" m="2">
+        <note dur="1/8" str="5" fret="2"/>
+        <note dur="1/16" str="5" fret="4" tech="h"/>
+        <note dur="1/16" str="5" fret="2" tech="p"/>
+        <note dur="1/8" str="4" fret="0"/>
+      </tuplet>
+      <tuplet n="5" m="4">
+        <note dur="1/16" str="3" fret="2"/>
+        <tuplet n="3" m="2">
+          <note dur="1/32" str="3" fret="4"/>
+          <note dur="1/32" str="3" fret="5"/>
+          <note dur="1/32" str="3" fret="4"/>
+        </tuplet>
+        <rest dur="1/16"/>
+        <rest dur="1/16"/>
+        <rest dur="1/16"/>
+      </tuplet>
+      <note dur="3/8" str="6" fret="0"/>
+      <rest dur="1/16"/>
+      <note dur="3/8" str="6" fret="3"/>
+    </measure>
+    <measure time="17/16" group="4+4+4+5">
+      <tempo at="1/4" bpm="152"/>
+      <chord dur="1/4"><note str="6" fret="0"/><note str="5" fret="0"/></chord>
+      <note dur="1/4" str="1" fret="12" tie="true"/>
+      <note dur="1/4" str="1" fret="12"/>
+      <note dur="5/16" str="2" fret="3"/>
+    </measure>
+  </track>
+</score>

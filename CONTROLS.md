@@ -1,0 +1,60 @@
+# Controls log
+
+Running list of every control, in the order it was built. Format: key / click / gesture — window — what it does — build step.
+"Mod" = Cmd on Mac, Ctrl on Windows. Keys match `KeyboardEvent.code`. When a control changes, add a new line rather than editing old ones.
+
+- Click a tab (Notate / Tab / Synth Engine / Settings) — top bar — switch window — step 1
+- Recording / Velocity / Tuning buttons — right edge of Notate and Tab — toggle that panel open or closed — step 1
+- Start logging / Stop logging / Clear / Copy log — Settings › MIDI logger — log every incoming MIDI message, summarise channels, note ranges, velocities and chord spread; copy as text — step 2
+- Mode select (Strum / Synth) — Settings › MIDI logger — label the log with the guitar's mode — step 2
+- Calibrate button, then play each open string high to low — Settings › MIDI device — sets the open-string note per channel — step 2
+- Input select / Rescan — Settings › MIDI device — choose the MIDI input — step 2
+- Export .gp button, Mod+E, File › Export Guitar Pro — Notate, Tab — write a Guitar Pro 7 file — step 5
+- Open button, Mod+O, File › Open Project — all — open a project folder (score.xml + takes/) — step 6
+- Save button, Mod+S, File › Save — all — save the project; asks for a folder the first time — step 6
+- Mod+Shift+S, File › Save As — all — save the project to another folder (takes included) — step 6
+- Mod+N, File › New — all — new empty score — step 6
+- BPM field + Enter — top bar — tempo from the selected measure on — step 7
+- Time signature button — top bar — open the meter and grouping box for the selected measure — step 7
+- Play button / Space — Notate, Tab (Space works in every window) — play / pause through alphaTab — step 7
+- Stop button — top bar — stop playback (or stop recording) — step 7
+- Click checkbox — top bar — metronome on/off during playback and recording — step 7
+- Click a note — Notate, Tab — select it — step 8
+- Click past the last note of an unfilled measure — Notate, Tab — place a note there (Notate: previous pitch; Tab: open cursor string) — step 8
+- Shift-click another note — Notate, Tab — select the range, shown with a translucent rectangle — step 8
+- Up / Down — Notate — move the selection one scale step in the key — step 8
+- Shift+Up / Shift+Down — Notate — move one octave — step 8
+- Mod+Up / Mod+Down — Notate — move one half step — step 8
+- Up / Down — Tab — move the cursor to the string above / below — step 8
+- Shift+Up / Shift+Down — Tab — fret up / down one on the cursor string — step 8
+- Left / Right — Notate, Tab — previous / next note or rest; Right past the end of the score creates a rest of the current value — step 8
+- Shift+Left / Shift+Right — Notate, Tab — shorter / longer value (also sets the value for new notes) — step 8
+- + / − (Equal, Minus, numpad) — Tab — longer / shorter value — step 8
+- A–G — Notate — enter that pitch at the cursor (key signature applied), nearest octave to the previous note, tritone rounds up; cursor advances — step 8
+- 0–9 with one note selected — Tab — type a fret on the cursor string; two digits within 0.7 s make 10–24 — step 8
+- . (Period, numpad decimal) — Notate, Tab — toggle dotted — step 8
+- T — Notate, Tab — toggle tie to the next note — step 8
+- R — Notate, Tab — turn the selected notes into rests — step 8
+- Delete / Backspace — Notate, Tab — notes become rests; selected top-level rests are removed — step 8
+- / — Notate, Tab — break the beam before the selected note (toggle) — step 8
+- Shift+/ — Notate, Tab — join a beam across a group boundary (toggle) — step 8
+- Mod+Z / Mod+Shift+Z (Mod+Y also redoes in a browser) — Notate, Tab — undo / redo — step 8
+- Mod+C / Mod+V / Mod+X — Notate, Tab — copy / paste before the cursor / cut — step 8
+- Escape — Notate, Tab — collapse a range selection to the cursor — step 8
+- 0–9 with a range selected — Notate, Tab — open the tuplet box with that digit; type N or N:M, Enter applies (nested if inside a tuplet) — step 9
+- 0–9 with one note selected — Notate — open the tuplet box (Notate has no fret entry) — step 9
+- Mod+T — Notate, Tab — meter and grouping box for the selected measures (23/16, 8+7+8/16, 8+7+8) — step 9
+- Enter / Shift+Enter in the meter box — box — apply to the selected measures / until the next meter change — step 9
+- Click the grouping numbers above a measure — Notate, Tab — open the meter box for that measure — step 9
+- Alt+G — Notate, Tab — cycle the grouping of the selected measures (8+8+7 → 8+7+8 → 7+8+8) — step 9
+- Mod+K — Notate, Tab — key signature box (2#, 3b, 0 or a major key name) — step 9
+- Escape in any box — box — cancel — step 9
+- Play a note or chord on the guitar — Notate, Tab, when not recording — enter it at the cursor with the current value (Settings › Step entry toggles) — step 10
+- Click a tuning card — Tuning panel — switch instrument; "When switching" chooses keep frets or keep pitches — step 11
+- Save preset — Tuning panel — save six custom strings as a Custom card; × removes it — step 11
+- Theme buttons (Light / Dark / Papyrus) — Settings — switch theme — step 11
+- Record button — top bar — count-in, then record from the selected measure; press again (or Stop / Space) to stop and open the render panel — step 12
+- Grid checkboxes, note-length choice, Commit / Cancel — Render panel — live preview in the score; commit writes it (undoable) — step 12
+- Re-render take button — status bar, when notes from a recording are selected — reopen the render panel with that take; commit replaces the earlier render — step 12
+- Recording panel controls (default grid, count-in, metronome, volume, accent on group starts, chord window, legato window, commit mode) — Recording panel — step 12
+- Velocity panel sliders (in low/high, out low/high, curve, accent threshold), Reset — Velocity panel — map velocities and set the accent line; live dots show incoming hits — step 13

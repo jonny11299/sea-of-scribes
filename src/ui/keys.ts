@@ -1,0 +1,198 @@
+/**
+ * Keyboard editing for Notate and Tab. Keys are matched by KeyboardEvent.code so Alt/Option combinations work
+ * on Mac. "Mod" is Cmd on Mac and Ctrl elsewhere. Every control here is listed in CONTROLS.md.
+ */
+import { app, editor, isMac } from './state.svelte';
+import { inElectron } from './platform';
+import * as actions from './actions';
+import type { Letter } from '../engine/pitch';
+
+let fretBuffer: { value: number; at: number } | null = null;
+const FRET_TYPING_MS = 700;
+
+function digitOf(code: string): number | null {
+	const m = /^(?:Digit|Numpad)(\d)$/.exec(code);
+	return m ? parseInt(m[1], 10) : null;
+}
+
+function isTyping(target: EventTarget | null): boolean {
+	const el = target as HTMLElement | null;
+	if (!el) return false;
+	const tag = el.tagName;
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+/** Menu-driven actions (Electron menus forward them; in a browser they arrive as keys). */
+export function menuAction(action: string) {
+	const ed = editor();
+	switch (action) {
+		case 'undo':
+			return ed.undo();
+		case 'redo':
+			return ed.redo();
+		case 'copy':
+			return ed.copy();
+		case 'cut':
+			ed.copy();
+			return ed.deleteSelection();
+		case 'paste':
+			return ed.paste();
+		case 'save':
+			return actions.saveProject();
+		case 'save-as':
+			return actions.saveProject(true);
+		case 'open':
+			return actions.openProject();
+		case 'new':
+			return actions.newProject();
+		case 'export-gp':
+			return actions.exportGuitarPro();
+	}
+}
+
+export function handleKey(e: KeyboardEvent) {
+	if (app.tab !== 'notate' && app.tab !== 'tab') {
+		if (e.code === 'Space' && !isTyping(e.target)) {
+			e.preventDefault();
+			actions.togglePlay();
+		}
+		return;
+	}
+	if (isTyping(e.target) || app.box) return;
+	const ed = editor();
+	const mod = isMac ? e.metaKey : e.ctrlKey;
+	const view = app.tab;
+	const code = e.code;
+	const handled = () => e.preventDefault();
+
+	// Mod shortcuts. In Electron the menu delivers undo/redo/copy/paste/save, so skip those keys here.
+	if (mod) {
+		const menuKeys: Record<string, string> = { KeyZ: e.shiftKey ? 'redo' : 'undo', KeyY: 'redo', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyS: e.shiftKey ? 'save-as' : 'save', KeyO: 'open', KeyN: 'new', KeyE: 'export-gp' };
+		if (menuKeys[code]) {
+			if (!inElectron) {
+				handled();
+				menuAction(menuKeys[code]);
+			}
+			return;
+		}
+		if (code === 'KeyT') {
+			handled();
+			app.box = { kind: 'meter', initial: '' };
+			return;
+		}
+		if (code === 'KeyK') {
+			handled();
+			app.box = { kind: 'key', initial: '' };
+			return;
+		}
+		if (view === 'notate' && (code === 'ArrowUp' || code === 'ArrowDown')) {
+			handled();
+			ed.movePitch(code === 'ArrowUp' ? 1 : -1, 'half');
+			return;
+		}
+		return;
+	}
+
+	if (e.altKey) {
+		if (code === 'KeyG') {
+			handled();
+			ed.cycleGrouping();
+		}
+		return;
+	}
+
+	if (e.ctrlKey || e.metaKey) return;
+
+	switch (code) {
+		case 'ArrowUp':
+		case 'ArrowDown': {
+			handled();
+			const up = code === 'ArrowUp';
+			if (view === 'notate') ed.movePitch(up ? 1 : -1, e.shiftKey ? 'octave' : 'step');
+			else if (e.shiftKey) ed.nudgeFret(up ? 1 : -1);
+			else ed.moveString(up ? -1 : 1);
+			return;
+		}
+		case 'ArrowLeft':
+			handled();
+			if (e.shiftKey) ed.changeValue('shorter');
+			else ed.left();
+			fretBuffer = null;
+			return;
+		case 'ArrowRight':
+			handled();
+			if (e.shiftKey) ed.changeValue('longer');
+			else ed.right();
+			fretBuffer = null;
+			return;
+		case 'Equal':
+		case 'NumpadAdd':
+			if (view === 'tab') {
+				handled();
+				ed.changeValue('longer');
+			}
+			return;
+		case 'Minus':
+		case 'NumpadSubtract':
+			if (view === 'tab') {
+				handled();
+				ed.changeValue('shorter');
+			}
+			return;
+		case 'Period':
+		case 'NumpadDecimal':
+			handled();
+			ed.toggleDot();
+			return;
+		case 'KeyT':
+			handled();
+			ed.toggleTie();
+			return;
+		case 'KeyR':
+			handled();
+			ed.toRest();
+			return;
+		case 'Delete':
+		case 'Backspace':
+			handled();
+			ed.deleteSelection();
+			return;
+		case 'Slash':
+		case 'NumpadDivide':
+			handled();
+			ed.beam(e.shiftKey ? 'join' : 'break');
+			return;
+		case 'Space':
+			handled();
+			actions.togglePlay();
+			return;
+		case 'Escape':
+			handled();
+			ed.clearRange();
+			return;
+	}
+
+	if (view === 'notate' && /^Key[A-G]$/.test(code) && !e.shiftKey) {
+		handled();
+		ed.letter(code.slice(3) as Letter);
+		return;
+	}
+
+	const digit = digitOf(code);
+	if (digit !== null && !e.shiftKey) {
+		handled();
+		// A range (or any selection in Notate) opens the tuplet box with the digit typed.
+		if (ed.hasRange() || view === 'notate') {
+			app.box = { kind: 'tuplet', initial: String(digit) };
+			return;
+		}
+		const now = performance.now();
+		let fret = digit;
+		if (fretBuffer && now - fretBuffer.at < FRET_TYPING_MS) {
+			const two = fretBuffer.value * 10 + digit;
+			if (two <= ed.settings.maxFret) fret = two;
+		}
+		fretBuffer = { value: fret, at: now };
+		ed.fret(fret);
+	}
+}

@@ -1,0 +1,482 @@
+# MIDI guitar notation app spec
+
+Dec 18, 2026 · @Jonny
+
+## Overview
+
+A cross-platform notation app that records a MIDI guitar live into standard notation and tab, built for progressive rock and metal writing in odd meters and tuplets. It runs standalone and exports Guitar Pro (.gp) files.
+
+- **User:** a guitarist who writes in Guitar Pro on Windows. Developer works on Mac.
+- **Input device:** Rock Band 3 Fender Mustang Pro-Guitar (MIDI out, one channel per string).
+- **Headline feature:** real-time recording to notation and tab. Guitar Pro’s MIDI capture is step-by-step only, not real time.
+- **Second feature:** fast keyboard entry with hotkeys, and tuplets and odd meters that are quick to create and change.
+
+**Non-goals for v1:** replacing Guitar Pro’s full feature set, print engraving quality, multi-instrument scores, our own synth (alphaTab handles playback until then).
+
+## Notes for the builder
+
+This spec is the source of truth. Build phases gives a suggested order. If you find a good reason to build in a different order, trust your judgment and note why in DECISIONS.md. Every step should run, and every engine rule should have a test.
+
+- **Language:** TypeScript throughout. Engine tests with Vitest.
+- **Open questions** at the end each carry a working default. Build with the default and flag it; don’t block.
+- **Two running files** at the repo root: `CONTROLS.md` (see Controls log) and `DECISIONS.md`, one line per decision this spec didn’t make.
+- **Notate and Tab are two views of one score.** An edit in either shows in both.
+- **Shortcuts:** “Mod” means Ctrl on Windows and Cmd on Mac. Match keys by `KeyboardEvent.code`, so Alt/Option combinations work on Mac.
+- **Project on disk:** a folder holding `score.xml` and a `takes/` folder.
+- **App name:** not chosen yet. Use a placeholder.
+
+## Time model
+
+All time is stored as exact fractions of a whole note, never ticks or frames. Positions are computed from structure; ticks exist only at playback time.
+
+- **Duration:** a rational number. Quarter = 1/4, dotted eighth = 3/16, eighth inside a 3:2 tuplet = 1/8 × 2/3 = 1/12.
+- **Measure:** a time signature (numerator/denominator, any values, e.g. 23/16) plus an optional beat grouping (e.g. 8+8+7). Grouping drives beaming and the click accents.
+- **Tempo and meter changes:** BPM and time signature can change at any measure. Tempo can also change mid-measure.
+- **Tuplet:** a container with ratio N:M meaning “N of the inner unit in the time of M”. Containers nest without limit in the source format.
+- **Measure fill:** each measure knows its capacity. The engine reports underfull and overfull measures.
+
+### Tuplet rules
+
+- The written notes keep their written values. The tuplet scales their real length by M/N.
+- Default M is the largest power of two below N: 3:2, 5:4, 6:4, 7:4, 9:8, 11:8, 13:8. A duplet is 2:3. Any ratio can be typed, e.g. 5:3 or 7:8.
+- The unit is the smallest standard note value u where N × u is at least the selection’s written length. Rests pad the tuplet out to N units.
+- Examples: 8th + 16th + 16th + 8th (three 8ths), press 3 → an 8th-note triplet lasting one quarter. The same notes, press 5 → five 8ths (two rests added) in the time of four 8ths, a half note. A quintuplet lasting one quarter is five 16ths.
+- Nesting: select notes inside an existing tuplet and press a number again.
+
+### Ties across barlines
+
+When a note is longer than the space left in its measure, it is drawn split at the barline into standard note values, tied. The source keeps one logical note, so changing the meter re-splits it correctly. Ties the user adds with T are separate: they join two distinct notes of the same pitch.
+
+## Source format
+
+Our own lean XML is the source of truth. Every view (notation, tab, playback, .gp export) renders from it. A draft:
+
+```xml
+<score version="0.1">
+  <tuning id="drop-d" strings="D2 A2 D3 G3 B3 E4"/>
+  <track name="Guitar" tuning="drop-d">
+    <measure time="23/16" group="8+8+7" bpm="140">
+      <note dur="1/8" str="6" fret="0" accent="true"/>
+      <tuplet n="3" m="2">
+        <note dur="1/8" str="5" fret="2"/>
+        <note dur="1/16" str="5" fret="4" tech="h"/>
+        <note dur="1/16" str="5" fret="2" tech="p"/>
+        <note dur="1/8" str="4" fret="0"/>
+      </tuplet>
+      <tuplet n="5" m="4">
+        <note dur="1/16" str="3" fret="2"/>
+        <tuplet n="3" m="2">
+          <note dur="1/32" str="3" fret="4"/>
+          <note dur="1/32" str="3" fret="5"/>
+          <note dur="1/32" str="3" fret="4"/>
+        </tuplet>
+        <rest dur="1/16"/>
+      </tuplet>
+      <!-- ... -->
+    </measure>
+    <measure time="17/16" group="4+4+4+5"/>
+  </track>
+</score>
+```
+
+- **Notes store string and fret (`str`, `fret`).** Pitch is derived from the tuning. The Mustang reports the string exactly, so tab never has to guess a fingering.
+- **`dur` is the written duration.** Real length comes from the enclosing tuplets.
+- **Techniques (`tech`):** `h` hammer-on, `p` pull-off, `sl` slide, later bends and mutes.
+- **Chords:** a `<chord dur="...">` holding several string/fret pairs.
+- **Transpose** has two modes: keep fingering shapes and move frets, or keep pitches and re-finger.
+
+* **Key signature:** a measure attribute, e.g. `key="2#"` or `key="3b"`, in force until changed. It drives scale steps (Up/Down in Notate) and spelling.
+* **Spelling:** sharps or flats follow the key signature; a note’s `spell` attribute (e.g. `spell="Gb"`) overrides.
+* **Tempo:** `bpm` on a measure, or `<tempo at="3/16" bpm="152"/>` inside a measure for a change partway through.
+* **Clef:** guitar tunings use treble clef an octave down (8vb); bass tunings use bass clef 8vb.
+* **Take link:** notes committed from a recording carry `take="<take id>"`, for Re-render.
+
+## Layout and theming
+
+A top transport bar, the score in the middle, and toggleable panels on the right. The transport takes its look from Ableton.
+
+- **Top bar:** BPM, time signature (with grouping), Record, Play, Stop. Both BPM and time signature apply from the selected measure on, since the source allows changes mid-song.
+- **Right panels (each toggles open and closed):** Recording settings, Velocity, Tuning.
+- **Theme:** every color is a CSS variable in one global stylesheet. Themes swap the variable set. Default theme is dark (“night”).
+- **Spacing:** fluid space scale from [Utopia](https://utopia.fyi/space/calculator?c=360,18,1.2,1240,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12): 18px base at 720px wide, 20px base at 1920px wide. Grid uses s, l, xl with 12 columns.
+
+**Windows:** four, switched from tabs in the top bar.
+
+1. **Notate** (main): standard notation, editing, live recording.
+2. **Tab:** tablature, editing, live recording.
+3. **Synth Engine:** empty in v1.0. Playback runs through alphaTab until our own engine exists.
+4. **Settings:** MIDI device, theme, default grouping size, other preferences.
+
+The Recording, Velocity, and Tuning panels open on the right of Notate and Tab.
+
+### Themes
+
+Three themes ship first: Light, Dark (the default, “night”), and Papyrus. A theme is a `data-theme` attribute on the root element that swaps CSS variables; nothing else changes.
+
+| Theme | Background | Surface | Border | Text | Primary | Display font |
+| --- | --- | --- | --- | --- | --- | --- |
+| Light | #ffffff | #dddddd | #000000 | #000000 | #18d8fc | Papyrus |
+| Dark (default) | #000000 | #131318 | #777777 | #ffffff | #f4e99f | Papyrus |
+| Papyrus | #d6c7a6 | #f9f4ce | #814718 | #362e23 | #995241 | MedievalSharp |
+
+### Fonts
+
+Two font roles. Display text (titles, window names, styled labels) uses the theme’s display font. Controls and functional text use a mono font at small size.
+
+- **Display:** Papyrus in Light and Dark, MedievalSharp in the Papyrus theme. Papyrus is a commercial font and can’t be bundled. It ships with macOS and with Microsoft Office on Windows; without it, the app falls back to Metamorphous, bundled.
+- **Controls:** SF Mono where installed on a Mac. Apple’s license doesn’t allow bundling it or using it on Windows, so the app bundles an open-licensed lookalike (Geist Mono) as the fallback, with Roboto Mono after it.
+- **Bundled fonts:** Metamorphous, MedievalSharp, Geist Mono, Roboto Mono. All open-licensed.
+- **Size:** controls use `--step--2` (12.5 → 12.8px), the nearest step to “SF Mono 11”.
+- **Font scale:** the Dark and Papyrus themes scale text by 1.1. Apply it to font sizes only, not to the root font size, or every Utopia space value grows 10% too.
+
+```css
+:root {
+  /* Light */
+  --bg: #ffffff;
+  --surface: #dddddd;
+  --border: #000000;
+  --border-radius: 0;
+
+  --primary: #18d8fc;
+  --secondary: #fff5af;
+  --accent: #386399;
+  --bad: #f61828;
+  --button-hover: color-mix(in srgb, var(--bg) 70%, var(--primary));
+  --selection: color-mix(in srgb, var(--primary) 25%, transparent);
+
+  --text: #000000;
+  --text-mute: #000000aa;
+  --a: #004444;
+  --a-visited: #440044;
+
+  --font-display: 'Papyrus', 'Metamorphous', serif;
+  --font-ui: 'SF Mono', 'Geist Mono', 'Roboto Mono Variable', ui-monospace, monospace;
+  --font-scale: 1;
+}
+
+[data-theme='dark'] {
+  --bg: #000000;
+  --surface: #131318;
+  --border: #777777;
+  --primary: #f4e99f;
+
+  --text: #ffffff;
+  --text-mute: #ffffffaa;
+  --a: #00dddd;
+  --a-visited: #dd00dd;
+
+  --font-scale: 1.1;
+}
+
+[data-theme='papyrus'] {
+  --bg: #d6c7a6;
+  --surface: #f9f4ce;
+  --border: #814718;
+
+  --primary: #995241;
+  --secondary: #575b32;
+  --accent: #386399;
+  --bad: #f61828;
+
+  --text: #362e23;
+  --text-mute: #362e23aa;
+  --a: #4f9200;
+  --a-visited: #386399;
+
+  --font-display: 'MedievalSharp', serif;
+  --font-scale: 1.1;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: calc(var(--step--2) * var(--font-scale));
+}
+
+h1, h2, h3, h4, h5, h6, .styled {
+  font-family: var(--font-display);
+}
+
+button, select, input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: var(--border-radius);
+  padding: var(--space-3xs) var(--space-2xs);
+}
+
+button:hover, select:hover {
+  cursor: pointer;
+  background: var(--button-hover);
+}
+```
+
+Changes from the source stylesheet: `--accent` and `--bad` defined in every theme; `--font` split into `--font-display` and `--font-ui`; layout margin and padding replaced by Utopia space variables; debug borders and the unused hacker-theme rule dropped. Score colors (staff lines, noteheads, selection, playhead, record cursor) come from these same variables and are passed into alphaTab’s rendering settings.
+
+### Fluid scaling
+
+The whole app scales with the window, through one Utopia system for type, space, and grid. Every size grows smoothly between a small and a large window, with no breakpoints.
+
+| Setting | Min window | Max window |
+| --- | --- | --- |
+| Window width | 720px | 1920px |
+| Base size (step 0, space s) | 18px | 20px |
+| Type scale ratio | 1.2 (minor third) | 1.25 (major third) |
+| Type steps | −2 to 5 | −2 to 5 |
+| Grid | 12 columns, gutter s → l | column width xl |
+
+- **How it works:** each variable is a `clamp()`. Below 720px wide it holds the min value, above 1920px the max, and in between it interpolates. The range fits real desktop windows.
+- **Ratios differ at each end.** Headings grow more than body text on a big window (1.25 vs 1.2), so the size contrast opens up as space allows.
+- **Space** is a multiple of the base: 3xs 0.25, 2xs 0.5, xs 0.75, s 1, m 1.5, l 2, xl 3, 2xl 4, 3xl 6. Pairs like `s-l` (18px → 40px) flex much harder than single steps; use them for padding and gutters.
+- **Rule:** no hard-coded px or rem for type or spacing anywhere in the app. Only `--step-*` and `--space-*` variables.
+
+Space scale, as output by the [Utopia space calculator](https://utopia.fyi/space/calculator?c=720,18,1.2,1920,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12):
+
+```css
+/* @link https://utopia.fyi/space/calculator?c=720,18,1.2,1920,20,1.25,5,2,&s=0.75|0.5|0.25,1.5|2|3|4|6,s-l&g=s,l,xl,12 */
+
+:root {
+  --space-3xs: clamp(0.3125rem, 0.3125rem + 0vw, 0.3125rem);
+  --space-2xs: clamp(0.5625rem, 0.525rem + 0.0833vw, 0.625rem);
+  --space-xs: clamp(0.875rem, 0.8375rem + 0.0833vw, 0.9375rem);
+  --space-s: clamp(1.125rem, 1.05rem + 0.1667vw, 1.25rem);
+  --space-m: clamp(1.6875rem, 1.575rem + 0.25vw, 1.875rem);
+  --space-l: clamp(2.25rem, 2.1rem + 0.3333vw, 2.5rem);
+  --space-xl: clamp(3.375rem, 3.15rem + 0.5vw, 3.75rem);
+  --space-2xl: clamp(4.5rem, 4.2rem + 0.6667vw, 5rem);
+  --space-3xl: clamp(6.75rem, 6.3rem + 1vw, 7.5rem);
+
+  /* One-up pairs */
+  --space-3xs-2xs: clamp(0.3125rem, 0.125rem + 0.4167vw, 0.625rem);
+  --space-2xs-xs: clamp(0.5625rem, 0.3375rem + 0.5vw, 0.9375rem);
+  --space-xs-s: clamp(0.875rem, 0.65rem + 0.5vw, 1.25rem);
+  --space-s-m: clamp(1.125rem, 0.675rem + 1vw, 1.875rem);
+  --space-m-l: clamp(1.6875rem, 1.2rem + 1.0833vw, 2.5rem);
+  --space-l-xl: clamp(2.25rem, 1.35rem + 2vw, 3.75rem);
+  --space-xl-2xl: clamp(3.375rem, 2.4rem + 2.1667vw, 5rem);
+  --space-2xl-3xl: clamp(4.5rem, 2.7rem + 4vw, 7.5rem);
+
+  /* Custom pairs */
+  --space-s-l: clamp(1.125rem, 0.3rem + 1.8333vw, 2.5rem);
+}
+```
+
+Type scale, computed from the same settings. Provisional until replaced with the [Utopia type calculator](https://utopia.fyi/type/calculator?c=720,18,1.2,1920,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12)’s own output, since Utopia rounds some values:
+
+```css
+:root {
+  --step--2: clamp(0.7812rem, 0.77rem + 0.025vw, 0.8rem);        /* 12.5px → 12.8px */
+  --step--1: clamp(0.9375rem, 0.9rem + 0.0833vw, 1rem);          /* 15px → 16px */
+  --step-0: clamp(1.125rem, 1.05rem + 0.1667vw, 1.25rem);        /* 18px → 20px */
+  --step-1: clamp(1.35rem, 1.2225rem + 0.2833vw, 1.5625rem);     /* 21.6px → 25px */
+  --step-2: clamp(1.62rem, 1.4201rem + 0.4442vw, 1.9531rem);     /* 25.92px → 31.25px */
+  --step-3: clamp(1.9438rem, 1.6453rem + 0.6633vw, 2.4413rem);   /* 31.1px → 39.06px */
+  --step-4: clamp(2.3325rem, 1.9009rem + 0.9592vw, 3.0519rem);   /* 37.32px → 48.83px */
+  --step-5: clamp(2.7994rem, 2.19rem + 1.3542vw, 3.815rem);      /* 44.79px → 61.04px */
+}
+```
+
+**Grid:** 12 columns with `--space-s-l` gutters. At max size, columns are xl (60px) and gutters l (40px): 12 × 60 + 11 × 40 = 1160px, about 1240px with outer gutters. On a 1920px window that leaves spare width, so the score area should fill the window rather than sit in the centered grid. Confirm against the [Utopia grid calculator](https://utopia.fyi/grid/calculator?c=720,18,1.2,1920,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12).
+
+**Viewport or container.** Utopia can scale against the window (`vw`) or a container (`cqi`). With side panels opening and closing, container-relative sizing would let the score area rescale when a panel opens, not only when the window resizes.
+
+## Keyboard and mouse editing
+
+Notate and Tab give Up/Down and the number keys different jobs, so Guitar Pro habits carry over in Tab. “Mod” is Ctrl on Windows and Cmd on Mac; on Mac, Ctrl+arrows belong to the system (Mission Control).
+
+| Input | Notate | Tab |
+| --- | --- | --- |
+| Click a note | Select it | Same |
+| Click past the last note | Place a note there | Same |
+| Shift-click another note | Select the range, shown with a translucent rectangle | Same |
+| Up / Down | Move one scale step, following the key signature | Move to the string above / below (as in Guitar Pro) |
+| Shift + Up / Down | Move one octave | Fret up / down one on the same string (10 → 11 → 12) |
+| Mod + Up / Down | Move one half step | — |
+| Left / Right | Previous / next note; creates a note when moving past the end | Same |
+| Shift + Left / Right | Shorter / longer note value (quarter → 8th → 16th…) | Same |
+| + / − | — | + longer, − shorter (as in Guitar Pro) |
+| A–G | Enter that pitch at the cursor, in the octave nearest the previous note; a tritone rounds up | — |
+| 0–9 with one note selected | — | Type a fret number |
+| 0–9 with a range selected | Open the tuplet box; type N or N:M, Enter applies | Same |
+| . | Toggle dotted | Same |
+| T | Tie to the next note | Same |
+| R | Turn the selected note into a rest (as in Guitar Pro) | Same |
+| Delete / Backspace | Delete the selected notes, leaving rests | Same |
+| / and Shift + / | Break the beam before the note / join a beam across a group | Same |
+| Mod + T | Meter and grouping box | Same |
+| Alt + G | Cycle the grouping of the selected measures | Same |
+| Mod + K | Key signature box (as in Guitar Pro) | Same |
+| Space | Play / stop | Same |
+| Mod + Z / Mod + Shift + Z | Undo / redo | Same |
+| Mod + C / Mod + V | Copy / paste the selection | Same |
+| Mod + S | Save the project | Same |
+
+- **Barlines are automatic.** When a measure fills, the next note starts the next measure. A note longer than the space left is split and tied across the barline.
+- **Hotkey conventions** follow MuseScore where they match (`.` dot, `T` tie), so they feel familiar.
+
+### Meter and grouping entry
+
+Meter and grouping are typed together in one box, in additive time-signature form (8+7+8/16).
+
+- **Open the box:** Mod+T (Guitar Pro uses Ctrl+T) with a measure or range selected. Clicking the time signature in the top bar, or the grouping numbers above a measure, opens the same box.
+- **Scope:** Enter applies to the selected measures only. Shift+Enter applies from there until the next meter change.
+- **Quick rotate:** Alt+G cycles the grouping of the selected measures: 8+8+7 → 8+7+8 → 7+8+8.
+- **Default grouping** for a new meter: the group size set in Settings (e.g. 4 or 8), with the remainder as the last group. 23/16 with size 8 → 8+8+7. A meter already grouped earlier in the song reuses its last grouping.
+- **Display:** grouping shows small above any measure where it changes. Optionally, the time signature itself shows the additive form.
+- **What grouping drives:** default beaming and the click and playback accents. It doesn’t change quantizing.
+
+| Typed | Result |
+| --- | --- |
+| `23/16` | 23/16 with the default grouping |
+| `8+7+8/16` | 23/16 grouped 8+7+8 |
+| `8+7+8` | Keeps the current meter, changes only the grouping. Must add up to the numerator, or the box shows an error |
+
+**Beam overrides** change how notes look without changing the grouping. `/` breaks the beam before the selected note; Shift+`/` joins a beam across a group boundary. Stored on the note as `beam="break"` or `beam="join"`.
+
+## Live recording
+
+Recording captures exact timing into a take file. Turning a take into notation is a separate render step: the user picks a quantize grid, sees the notation build in front of them, and commits it to the score.
+
+- **Input mapping:** the Mustang is expected to send each string on its own MIDI channel, high E = channel 1 through low E = channel 6 (confirm in build step 2). Fret = incoming note − the Mustang’s open-string note for that channel. Sounding pitch then comes from the selected tuning.
+- **Chords:** notes on different strings arriving within a short window (start at \~30 ms, adjustable) become one chord.
+- **Hammer-ons and pull-offs:** recorded in Synth Mode, where fretting without strumming sounds a note. Written as a slur marked H or P, the standard notation. A tie only joins two notes of the same pitch.
+- **Accents:** velocity above a threshold marks the note accented. Hammer-ons and pull-offs are never marked accented: in Synth Mode they reuse the velocity of the last strum.
+- **Defaults need experiments first:** log what the Mustang actually sends in Strum and Synth Mode before setting chord window, legato detection, and accent threshold.
+
+Recording works in both Notate and Tab. The score doesn’t update while recording; the render step opens when recording stops. This keeps display work from adding lag to MIDI input.
+
+### Take files
+
+Every recording is saved as its own small take file (kilobytes) and kept with the project, so it can be re-rendered any time.
+
+```xml
+<take id="2026-12-18T22-41-07" bpm="140" countIn="2" tuning="drop-d">
+  <meter at="0" time="23/16" group="8+8+7"/>
+  <note on="0.0021" off="0.2480" beat="0.0047" str="6" fret="0" vel="112"/>
+  <note on="0.2133" off="0.3310" beat="0.4977" str="5" fret="2" vel="74" legato="true"/>
+</take>
+```
+
+- **Times are floats:** `on` and `off` in seconds from the start, `beat` in quarter notes measured against the click’s tempo and meter.
+- **Timestamps come from the MIDI events themselves**, not from when the app processes them, so app load doesn’t shift timing.
+- **Everything raw is kept:** velocity, legato (no strum), string, fret. Nothing is quantized or thrown away.
+
+**One clock for click and MIDI.** The click and count-in are scheduled on the Web Audio clock, and MIDI timestamps are converted to that clock, so `beat` values match what the player heard.
+
+### Render step
+
+A render panel opens after recording, with the notation previewed live as settings change. Commit writes the result into the score at the target measures.
+
+- **Grid:** pick one or more of 1/4, 1/8, 1/16, 1/32, 1/8t, 1/16t, 1/16 quintuplet, and so on. Combinations are allowed, e.g. 1/16 + 1/8t, so the render recognizes triplets, straight notes, or both.
+- **Bar structure option:** snap to the tuplets already written in the target measures.
+- **With several grids,** each beat picks the grid that fits its notes best, with a bias toward the simpler one, so straight passages don’t turn into needless triplets.
+- **Note lengths:** keep the played note-offs, or extend each note to the next one (legato).
+- **Re-render:** committed notes remember their take. Selecting them and choosing Re-render reopens the panel with the same take.
+
+### Recording settings panel
+
+- Default render grid (pre-selected when the render panel opens)
+- Count-in length, metronome on/off and volume, accent on group starts
+- Chord window (ms)
+- Commit mode: overwrite or merge at the cursor
+
+### Velocity panel
+
+Modelled on Ableton’s Velocity MIDI effect: an input range, an output range, and a curve between them, drawn as a graph. One threshold line on the output splits accented from normal notes. A live meter shows each incoming hit against the line.
+
+## Tunings
+
+A Tuning panel with preset cards in three groups. Selecting a card works like picking up a different instrument. Card art: placeholder images in v1; guitar and bass photos to be supplied.
+
+| Group | Preset | Strings, low to high |
+| --- | --- | --- |
+| Guitar | Standard | E2 A2 D3 G3 B3 E4 |
+| Guitar | Drop D | D2 A2 D3 G3 B3 E4 |
+| Guitar | DADGAD | D2 A2 D3 G3 A3 D4 |
+| Guitar | Open D | D2 A2 D3 F#3 A3 D4 |
+| 6-string bass | All fourths (default) | B0 E1 A1 D2 G2 C3 |
+| 6-string bass | Drop A | A0 E1 A1 D2 G2 C3 |
+| 6-string bass | Major third on top | B0 E1 A1 D2 G2 B2 |
+| 6-string bass | Guitar-style, down a fourth | B0 E1 A1 D2 F#2 B2 |
+| Custom | User-defined | Any six notes, saved as new presets |
+
+The Mustang has six strings, so every preset is six strings. Pitches are sounding pitch (C4 = middle C). Guitar presets write in treble clef 8vb, bass presets in bass clef 8vb.
+
+## Rendering and playback
+
+alphaTab draws notation and tab and plays audio for v1. Our engine converts the XML into alphaTab’s score model on every change.
+
+1. Edit or record → our XML updates.
+2. XML → alphaTab score model (adapter we write).
+3. alphaTab renders notation and tab, and plays through its built-in synth.
+
+- **Later:** our own playback engine (synth and sampler) reads the XML directly and replaces alphaTab audio. Rendering can stay on alphaTab.
+- **Risk:** our XML can express more than alphaTab’s model, especially deep nested tuplets. The adapter flattens or warns where alphaTab can’t follow.
+
+## Guitar Pro interop
+
+Export .gp files through alphaTab’s [Gp7Exporter](https://alphatab.net/docs/guides/exporter), which writes Guitar Pro 7+ files from its score model. Import uses alphaTab’s loaders, which read Guitar Pro 3 through 7 files.
+
+- **Format:** a .gp file is a zip; the score lives in `Content/score.gpif`, an undocumented XML file. We don’t write it by hand.
+- **Test target:** Guitar Pro 7 on the developer’s Mac. The user’s Guitar Pro version on Windows is still to confirm.
+- **Avoid MusicXML as the main bridge.** Guitar Pro’s MusicXML export has a reputation for quirks.
+- **First test:** odd meters, groupings, and nested tuplets survive the round trip XML → alphaTab → .gp → Guitar Pro 7.
+
+## Tech stack
+
+Svelte 5 and TypeScript inside an Electron shell from the first build step, with Vite for fast reloads.
+
+- **Core engine:** a plain TypeScript library with no UI. It parses and writes the XML, does the fraction math, splits ties, and converts to alphaTab. Unit-tested on its own.
+- **UI:** Svelte 5, reading engine state.
+- **MIDI in:** the Web MIDI API. It works in Chrome and Edge but not in Safari.
+- **Desktop shell:** Electron (decided). Tauri was ruled out: Tauri uses Safari’s engine on Mac, so Mac MIDI there needs a native plugin; Windows uses Edge’s engine and works directly. Electron gives Web MIDI on both. The main process has to allow the MIDI permission request, or the page gets no MIDI access.
+- **Rendering and v1 playback:** alphaTab.
+
+## Build phases
+
+Suggested order; the builder can change it with good reason. Each step ends with something you can run, and the biggest unknowns (what the Mustang sends, what survives into a .gp file) get tested before the UI work that depends on them.
+
+1. **App shell.** Electron + Vite + Svelte 5 + TypeScript. Global stylesheet with color variables, night theme, Utopia type and space. Empty layout: top bar, score area, right panel slots. Start CONTROLS.md and DECISIONS.md.
+2. **MIDI logger.** Web MIDI page that logs every message from the Mustang in Strum and Synth Mode. Sets defaults for chord window, legato detection, accent threshold, and open-string notes.
+3. **Core engine, no UI.** Fraction math, data model, XML read and write, measure fill, tie splitting at barlines, applying and nesting tuplets, transpose. Unit tests for every rule in the Time model section.
+4. **Render and play.** alphaTab adapter. Hand-written test files (23/16, 17/16, nested tuplets) shown as notation and tab and played back.
+5. **.gp export.** Gp7Exporter, opened in Guitar Pro 7. If odd meters or nested tuplets break, fix the adapter or add fallbacks now.
+6. **Save and open** projects: a folder with score.xml and takes/.
+7. **Transport bar.** BPM, time signature with grouping, Play and Stop, a click that accents group starts.
+8. **Keyboard editor.** Cursor, click and shift-click selection, the full hotkey table for both views, undo and redo.
+9. **Tuplets and meter changes in the editor.** Tuplet box (N or N:M), nesting, key signatures, tempo and meter changes mid-song.
+10. **Step entry from the guitar.** Play a note or chord, it lands at the cursor with the selected value. Same MIDI mapping as recording, without timing.
+11. **Tuning panel.** Preset cards and custom tunings. Standard tuning is hard-coded until here.
+12. **Live recording.** Record button, count-in, take files, the render panel with grid choices and live preview, re-render. Recording settings panel.
+13. **Expression.** Hammer-ons and pull-offs as H/P slurs, accents from velocity, the Velocity panel.
+14. **Desktop builds.** Packaged Electron installers for Mac and Windows; test on the user’s Windows machine with his Guitar Pro.
+15. **Later.** More themes, opening existing .gp files, our own synth and sampler reading the XML.
+
+## Controls log
+
+Whoever builds the app (person or agent) keeps a running list of every control in a `CONTROLS.md` file at the repo root, updated in the same change that adds or alters a control.
+
+- **Chronological is fine:** append each entry as it’s built. A later pass will organize it into a user-facing command glossary.
+- **Each entry:** the key, click, or gesture; the window it works in (Notate, Tab, panel); what it does; the build step that added it.
+- **Changes too:** when a control changes or is removed, add a new entry saying so rather than editing history.
+
+```markdown
+- Mod+T — Notate, Tab — open meter box for selected measures — step 9
+- Alt+G — Notate, Tab — cycle grouping of selected measures — step 9
+```
+
+## Open questions
+
+Each question has a working default to build with until it’s answered.
+
+- [ ] Which Guitar Pro version does the user run on Windows (7 or 8)? Default: export Guitar Pro 7 format, which both open.
+- [ ] What does he find slow in Guitar Pro today? Default: the hotkeys in this spec; revisit after he tries it.
+- [ ] How deep can nested tuplets go in alphaTab’s model and in a .gp file? Default: find out in steps 4–5; flatten deeper levels on export with a warning.
+- [ ] What does the Mustang send in Synth Mode: can a hammer-on be told apart from a strum? Default: answered by the logger in step 2.
+- [ ] Which open-string note does the Mustang report on each channel, and is its fret range 17? Default: answered in step 2.
+- [ ] Does a measure’s grouping carry into the .gp file, so Guitar Pro beams 8+7+8 the same way? Default: test in step 5; accept the loss for v1 if not.
+- [ ] Min window 720px (as in the CSS) or 480px? Default: 720px.
+- [ ] Scale type and space against the window or the score container? Default: window, as Utopia outputs it; revisit if open panels make the score cramped.

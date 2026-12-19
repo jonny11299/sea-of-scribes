@@ -31,3 +31,12 @@ build
 .env
 .env.*
 !.env.example
+
+# App builds
+/dist
+/dist-electron
+/release
+
+# Copied in by the alphaTab Vite plugin
+/public/font
+/public/soundfont

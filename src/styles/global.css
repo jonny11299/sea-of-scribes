@@ -1,0 +1,213 @@
+/*
+ * Global stylesheet. Every colour is a CSS variable; a theme is a data-theme attribute on <html>
+ * that swaps the variable set. Type and space come from one Utopia system (720px → 1920px windows).
+ * Rule: no hard-coded px/rem for type or spacing — only --step-* and --space-*.
+ */
+
+/* @link https://utopia.fyi/space/calculator?c=720,18,1.2,1920,20,1.25,5,2,&s=0.75|0.5|0.25,1.5|2|3|4|6,s-l&g=s,l,xl,12 */
+:root {
+	--space-3xs: clamp(0.3125rem, 0.3125rem + 0vw, 0.3125rem);
+	--space-2xs: clamp(0.5625rem, 0.525rem + 0.0833vw, 0.625rem);
+	--space-xs: clamp(0.875rem, 0.8375rem + 0.0833vw, 0.9375rem);
+	--space-s: clamp(1.125rem, 1.05rem + 0.1667vw, 1.25rem);
+	--space-m: clamp(1.6875rem, 1.575rem + 0.25vw, 1.875rem);
+	--space-l: clamp(2.25rem, 2.1rem + 0.3333vw, 2.5rem);
+	--space-xl: clamp(3.375rem, 3.15rem + 0.5vw, 3.75rem);
+	--space-2xl: clamp(4.5rem, 4.2rem + 0.6667vw, 5rem);
+	--space-3xl: clamp(6.75rem, 6.3rem + 1vw, 7.5rem);
+
+	/* One-up pairs */
+	--space-3xs-2xs: clamp(0.3125rem, 0.125rem + 0.4167vw, 0.625rem);
+	--space-2xs-xs: clamp(0.5625rem, 0.3375rem + 0.5vw, 0.9375rem);
+	--space-xs-s: clamp(0.875rem, 0.65rem + 0.5vw, 1.25rem);
+	--space-s-m: clamp(1.125rem, 0.675rem + 1vw, 1.875rem);
+	--space-m-l: clamp(1.6875rem, 1.2rem + 1.0833vw, 2.5rem);
+	--space-l-xl: clamp(2.25rem, 1.35rem + 2vw, 3.75rem);
+	--space-xl-2xl: clamp(3.375rem, 2.4rem + 2.1667vw, 5rem);
+	--space-2xl-3xl: clamp(4.5rem, 2.7rem + 4vw, 7.5rem);
+
+	/* Custom pairs */
+	--space-s-l: clamp(1.125rem, 0.3rem + 1.8333vw, 2.5rem);
+
+	/* Type scale (provisional, computed from the same settings) */
+	--step--2: clamp(0.7812rem, 0.77rem + 0.025vw, 0.8rem);
+	--step--1: clamp(0.9375rem, 0.9rem + 0.0833vw, 1rem);
+	--step-0: clamp(1.125rem, 1.05rem + 0.1667vw, 1.25rem);
+	--step-1: clamp(1.35rem, 1.2225rem + 0.2833vw, 1.5625rem);
+	--step-2: clamp(1.62rem, 1.4201rem + 0.4442vw, 1.9531rem);
+	--step-3: clamp(1.9438rem, 1.6453rem + 0.6633vw, 2.4413rem);
+	--step-4: clamp(2.3325rem, 1.9009rem + 0.9592vw, 3.0519rem);
+	--step-5: clamp(2.7994rem, 2.19rem + 1.3542vw, 3.815rem);
+
+	/* Grid: 12 columns, s → l gutters */
+	--grid-columns: 12;
+	--grid-gutter: var(--space-s-l);
+}
+
+:root {
+	/* Light */
+	--bg: #ffffff;
+	--surface: #dddddd;
+	--border: #000000;
+	--border-radius: 0;
+
+	--primary: #18d8fc;
+	--secondary: #fff5af;
+	--accent: #386399;
+	--bad: #f61828;
+	--button-hover: color-mix(in srgb, var(--bg) 70%, var(--primary));
+	--selection: color-mix(in srgb, var(--primary) 25%, transparent);
+
+	--text: #000000;
+	--text-mute: #000000aa;
+	--a: #004444;
+	--a-visited: #440044;
+
+	--font-display: 'Papyrus', 'Metamorphous', serif;
+	--font-ui: 'SF Mono', 'Geist Mono', 'Roboto Mono Variable', ui-monospace, monospace;
+	--font-scale: 1;
+
+	/* Hairline widths are not spacing; they stay fixed. */
+	--line: 2px;
+	--hair: 1px;
+}
+
+[data-theme='dark'] {
+	--bg: #000000;
+	--surface: #131318;
+	--border: #777777;
+	--primary: #f4e99f;
+
+	--text: #ffffff;
+	--text-mute: #ffffffaa;
+	--a: #00dddd;
+	--a-visited: #dd00dd;
+
+	--font-scale: 1.1;
+}
+
+[data-theme='papyrus'] {
+	--bg: #d6c7a6;
+	--surface: #f9f4ce;
+	--border: #814718;
+
+	--primary: #995241;
+	--secondary: #575b32;
+	--accent: #386399;
+	--bad: #f61828;
+
+	--text: #362e23;
+	--text-mute: #362e23aa;
+	--a: #4f9200;
+	--a-visited: #386399;
+
+	--font-display: 'MedievalSharp', serif;
+	--font-scale: 1.1;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-ui);
+	font-size: calc(var(--step--2) * var(--font-scale));
+	overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.styled {
+	font-family: var(--font-display);
+	font-weight: normal;
+	margin: 0;
+}
+
+h1 {
+	font-size: calc(var(--step-2) * var(--font-scale));
+}
+h2 {
+	font-size: calc(var(--step-1) * var(--font-scale));
+}
+h3 {
+	font-size: calc(var(--step-0) * var(--font-scale));
+}
+
+a {
+	color: var(--a);
+}
+a:visited {
+	color: var(--a-visited);
+}
+
+button,
+select,
+input {
+	font: inherit;
+	color: var(--text);
+	background: var(--bg);
+	border: var(--line) solid var(--border);
+	border-radius: var(--border-radius);
+	padding: var(--space-3xs) var(--space-2xs);
+}
+
+button:hover,
+select:hover {
+	cursor: pointer;
+	background: var(--button-hover);
+}
+
+button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+button[aria-pressed='true'],
+button.on {
+	background: var(--primary);
+	color: var(--bg);
+	border-color: var(--primary);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+	accent-color: var(--primary);
+}
+
+input[type='range'] {
+	padding: 0;
+	border: 0;
+	accent-color: var(--primary);
+	background: transparent;
+}
+
+:focus-visible {
+	outline: var(--line) solid var(--primary);
+	outline-offset: var(--hair);
+}
+
+.mute {
+	color: var(--text-mute);
+}
+
+.bad {
+	color: var(--bad);
+}
+
+::selection {
+	background: var(--selection);
+}

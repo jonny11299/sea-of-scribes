@@ -1,0 +1,271 @@
+/**
+ * Our score → alphaTab's score model. alphaTab draws notation and tab, plays audio, and writes .gp files.
+ * Rebuilt from the XML model on every change.
+ *
+ * Where alphaTab's model can't follow ours:
+ * - Nested tuplets are flattened to one ratio per beat (5:4 inside 3:2 → 15:8). Timing stays exact; the bracket
+ *   shows the combined ratio. Reported in `warnings`.
+ */
+import * as alphaTab from '@coderline/alphatab';
+import { toNumber, frac, div, type Fraction } from '../fraction';
+import { baseValue, isDotted } from '../durations';
+import type { Score as OurScore, NoteEvent, Pitch } from '../model';
+import { trackTuning } from '../model';
+import { layoutTrack, type LayoutBeat, type TrackLayout } from '../layout';
+import { openStrings } from '../tunings';
+import { clickPattern } from '../click';
+
+const m = alphaTab.model;
+
+export type StaffView = 'notate' | 'tab' | 'both';
+
+export interface AdapterOptions {
+	view: StaffView;
+	/** Adds a second track with the click, for playback. */
+	clickTrack?: boolean;
+	accentGroups?: boolean;
+	groupSize?: number;
+	title?: string;
+	/** MIDI program for the guitar track (0-based GM). */
+	program?: number;
+}
+
+export interface BeatRef {
+	eventId: string;
+	measureIndex: number;
+	part: number;
+}
+
+export interface AdapterResult {
+	score: alphaTab.model.Score;
+	layout: TrackLayout;
+	/** alphaTab beat id → our event. */
+	beatToEvent: Map<number, BeatRef>;
+	/** our event id → alphaTab beats drawing it (several when split by ties). */
+	eventToBeats: Map<string, alphaTab.model.Beat[]>;
+	warnings: string[];
+}
+
+const DURATION: Record<number, alphaTab.model.Duration> = {
+	1: m.Duration.Whole,
+	2: m.Duration.Half,
+	4: m.Duration.Quarter,
+	8: m.Duration.Eighth,
+	16: m.Duration.Sixteenth,
+	32: m.Duration.ThirtySecond,
+	64: m.Duration.SixtyFourth,
+	128: m.Duration.OneHundredTwentyEighth
+};
+
+function settingsFor(): alphaTab.Settings {
+	return new alphaTab.Settings();
+}
+
+export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult {
+	const track = score.tracks[0];
+	const tuning = trackTuning(score, track);
+	const open = openStrings(tuning);
+	const strings = open.length - 1;
+	const layout = layoutTrack(track, opts.groupSize ?? 8);
+	const warnings: string[] = [];
+	const beatToEvent = new Map<number, BeatRef>();
+	const eventToBeats = new Map<string, alphaTab.model.Beat[]>();
+
+	const s = new m.Score();
+	s.title = opts.title ?? '';
+
+	// Master bars: meter, key, tempo, beaming from grouping.
+	layout.measures.forEach((ml) => {
+		const r = ml.resolved;
+		const mb = new m.MasterBar();
+		mb.timeSignatureNumerator = r.time.num;
+		mb.timeSignatureDenominator = r.time.den;
+		const rules = new m.BeamingRules();
+		const unit = DURATION[r.time.den];
+		if (unit !== undefined) {
+			rules.groups.set(unit, r.group.slice());
+			mb.beamingRules = rules;
+		}
+		if (r.changes.bpm) mb.tempoAutomations.push(m.Automation.buildTempoAutomation(false, 0, r.bpm, 2));
+		for (const t of r.tempos) {
+			const ratio = toNumber(t.at) / toNumber(r.capacity);
+			mb.tempoAutomations.push(m.Automation.buildTempoAutomation(false, Math.min(1, Math.max(0, ratio)), t.bpm, 2));
+		}
+		s.addMasterBar(mb);
+	});
+
+	// Guitar track.
+	const t = new m.Track();
+	t.name = track.name;
+	t.shortName = track.name.slice(0, 3);
+	t.playbackInfo.program = opts.program ?? (tuning.kind === 'bass' ? 33 : 29);
+	t.playbackInfo.primaryChannel = 0;
+	t.playbackInfo.secondaryChannel = 1;
+	const staff = new m.Staff();
+	staff.showStandardNotation = opts.view !== 'tab';
+	staff.showTablature = opts.view !== 'notate';
+	const tunings: number[] = [];
+	for (let str = 1; str <= strings; str++) tunings.push(open[str]); // alphaTab: highest string first
+	staff.stringTuning = new m.Tuning(tuning.name, tunings, false);
+	t.addStaff(staff);
+	s.addTrack(t);
+
+	const isBass = tuning.kind === 'bass';
+	let prevBeat: alphaTab.model.Beat | null = null;
+	let prevEvent: NoteEvent | null = null;
+	let warnedNested = false;
+
+	layout.measures.forEach((ml) => {
+		const bar = new m.Bar();
+		bar.clef = isBass ? m.Clef.F4 : m.Clef.G2;
+		bar.clefOttava = m.Ottavia._8vb;
+		bar.keySignature = ml.resolved.key as alphaTab.model.KeySignature;
+		bar.keySignatureType = m.KeySignatureType.Major;
+		staff.addBar(bar);
+		const voice = new m.Voice();
+		bar.addVoice(voice);
+		if (!ml.beats.length) {
+			// An empty measure: alphaTab draws a whole-bar rest.
+			const b = new m.Beat();
+			b.isEmpty = true;
+			b.duration = m.Duration.Whole;
+			voice.addBeat(b);
+			return;
+		}
+		for (const lb of ml.beats) {
+			const b = new m.Beat();
+			b.duration = DURATION[baseValue(lb.written).d] ?? m.Duration.Sixteenth;
+			b.dots = isDotted(lb.written) ? 1 : 0;
+			if (lb.tuplets.length) {
+				let n = 1;
+				let mm = 1;
+				for (const tp of lb.tuplets) {
+					n *= tp.n;
+					mm *= tp.m;
+				}
+				if (lb.tuplets.length > 1 && !warnedNested) {
+					warnings.push(
+						`Nested tuplets are drawn and exported as one combined ratio (e.g. ${n}:${mm}); timing is kept.`
+					);
+					warnedNested = true;
+				}
+				b.tupletNumerator = n;
+				b.tupletDenominator = mm;
+			}
+			// Beam overrides apply between this beat and the one before it.
+			if (lb.part === 0 && !lb.carried && lb.event.beam && prevBeat && prevBeat.voice === voice) {
+				prevBeat.beamingMode = lb.event.beam === 'break' ? m.BeatBeamingMode.ForceSplitToNext : m.BeatBeamingMode.ForceMergeWithNext;
+			}
+			if (lb.event.kind === 'note') {
+				const ev = lb.event;
+				const startsEvent = lb.part === 0;
+				for (const p of ev.pitches) {
+					const n = new m.Note();
+					n.string = strings + 1 - p.str;
+					n.fret = p.fret;
+					if (lb.tieFromPrev) n.isTieDestination = true;
+					else if (startsEvent && prevEvent?.tie && samePitch(prevEvent.pitches, p, open))
+						n.isTieDestination = true;
+					if (startsEvent && ev.accent) n.accentuated = m.AccentuationType.Normal;
+					if (startsEvent && p.tech && prevBeat && prevEvent) {
+						// tech marks the destination note; the note before it on the same string starts the H/P or slide.
+						const origin = prevBeat.notes.find((x) => x.string === n.string);
+						if (origin) {
+							if (p.tech === 'h' || p.tech === 'p') origin.isHammerPullOrigin = true;
+							else if (p.tech === 'sl') origin.slideOutType = m.SlideOutType.Legato;
+						}
+					}
+					b.addNote(n);
+				}
+			}
+			voice.addBeat(b);
+			beatToEvent.set(b.id, { eventId: lb.event.id, measureIndex: ml.index, part: lb.part });
+			const list = eventToBeats.get(lb.event.id) ?? [];
+			list.push(b);
+			eventToBeats.set(lb.event.id, list);
+			prevBeat = b;
+			if (lb.event.kind === 'note') prevEvent = lb.event;
+			else if (lb.part === lb.parts - 1 || lb.parts <= 1) prevEvent = null;
+		}
+	});
+
+	if (opts.clickTrack) addClickTrack(s, layout, opts.accentGroups ?? true);
+
+	s.finish(settingsFor());
+	return { score: s, layout, beatToEvent, eventToBeats, warnings };
+}
+
+function samePitch(prev: Pitch[], p: Pitch, open: number[]): boolean {
+	const target = open[p.str] + p.fret;
+	return prev.some((q) => open[q.str] + q.fret === target);
+}
+
+/** A woodblock track with the click: high on the bar, mid on group starts, low on pulses. */
+function addClickTrack(s: alphaTab.model.Score, layout: TrackLayout, accentGroups: boolean) {
+	const t = new m.Track();
+	t.name = 'Click';
+	t.shortName = 'Clk';
+	t.playbackInfo.program = 115; // Woodblock
+	t.playbackInfo.primaryChannel = 2;
+	t.playbackInfo.secondaryChannel = 3;
+	const staff = new m.Staff();
+	staff.showTablature = false;
+	staff.showStandardNotation = true;
+	t.addStaff(staff);
+	s.addTrack(t);
+	const PITCH = { bar: 84, group: 79, pulse: 72 };
+	for (const ml of layout.measures) {
+		const bar = new m.Bar();
+		bar.keySignature = ml.resolved.key as alphaTab.model.KeySignature;
+		staff.addBar(bar);
+		const voice = new m.Voice();
+		bar.addVoice(voice);
+		const clicks = clickPattern(ml.resolved, accentGroups);
+		clicks.forEach((c, i) => {
+			const next = clicks[i + 1]?.at ?? ml.resolved.capacity;
+			const len = toNumber(next) - toNumber(c.at);
+			const pieces = splitLength(len);
+			pieces.forEach((piece, j) => {
+				const b = new m.Beat();
+				b.duration = DURATION[baseValue(piece).d];
+				b.dots = isDotted(piece) ? 1 : 0;
+				if (j === 0) {
+					const n = new m.Note();
+					n.octave = Math.floor(PITCH[c.level] / 12) - 1;
+					n.tone = PITCH[c.level] % 12;
+					b.addNote(n);
+				}
+				voice.addBeat(b);
+			});
+		});
+	}
+}
+
+/** A click's length as note values (the first sounds, the rest are rests). */
+function splitLength(len: number): Fraction[] {
+	const out: Fraction[] = [];
+	let left = frac(Math.round(len * 128), 128);
+	for (const d of [1, 2, 4, 8, 16, 32, 64, 128]) {
+		const v = frac(1, d);
+		while (toNumber(left) >= toNumber(v) - 1e-9) {
+			out.push(v);
+			left = frac(left.n * v.d - v.n * left.d, left.d * v.d);
+		}
+	}
+	return out;
+}
+
+/** Writes a Guitar Pro 7 file (.gp). */
+export function exportGp(score: OurScore, title = ''): { bytes: Uint8Array; warnings: string[] } {
+	const r = toAlphaTab(score, { view: 'both', title });
+	const exporter = new alphaTab.exporter.Gp7Exporter();
+	const bytes = exporter.export(r.score, settingsFor());
+	return { bytes, warnings: r.warnings };
+}
+
+/** Reads a Guitar Pro (3–7) file into alphaTab's model, e.g. to check what survived an export. */
+export function readGp(bytes: Uint8Array): alphaTab.model.Score {
+	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settingsFor());
+}
+
+export type { LayoutBeat };

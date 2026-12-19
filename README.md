@@ -1,56 +1,34 @@
-# sv
+# Sea of Scribes (placeholder name)
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Records a MIDI guitar (Rock Band 3 Fender Mustang Pro-Guitar) live into standard notation and tab, for odd meters and
+tuplets, and exports Guitar Pro (.gp) files. Spec: [SPEC.md](SPEC.md). Controls: [CONTROLS.md](CONTROLS.md).
+Choices the spec didn't make: [DECISIONS.md](DECISIONS.md).
 
-## Creating a project
-
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+## Run
 
 ```sh
-# recreate this project
-npx sv@1.11.0 create --template demo --no-types --add prettier enhanced-img --install npm sea-of-scribes
+npm install
+npm run dev        # Vite + Electron with hot reload
+npm run web        # renderer only, in Chrome/Edge (Web MIDI works there; Safari has none)
+npm test           # engine tests (Vitest)
+npm run check      # type check (svelte-check)
+npm run build      # renderer to dist/, main process to dist-electron/
+npm start          # run the built app
+npm run dist:mac   # packaged installers (electron-builder); dist:win on Windows
 ```
 
-## Adding features
+`samples/odd-meters/` is a project folder (23/16 with nested tuplets, 17/16 with a tempo change) to open with Mod+O.
 
-Add features to your project with `sv add`:
+## Layout
 
-```sh
-npx sv add
-```
+- `src/engine/` — the core engine, no UI. Fractions (`fraction.ts`), note values, pitch and keys, tunings, the data
+  model, `score.xml` read/write, measure fill and tie splitting (`layout.ts`), tuplets, meters and grouping, fingering
+  and transpose, the editor commands behind every hotkey (`editor.ts`), take files, the render step (`quantize.ts`),
+  velocity mapping, the click pattern, and the alphaTab adapter + .gp export (`adapter/alphatab.ts`).
+- `src/ui/` — Svelte 5 UI: transport bar, score view (alphaTab), panels, Settings with the MIDI logger, recorder.
+- `electron/` — main process (MIDI permission, menus, project folders, dialogs) and preload bridge.
+- `test/` — Vitest tests for every time-model rule, XML, editor commands, adapter/.gp round trip, quantizer.
 
-For example, to add Tailwind CSS:
+## Project on disk
 
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+A folder with `score.xml` (the source of truth) and `takes/` (one small XML file per recording).
