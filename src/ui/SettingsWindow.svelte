@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Glossary from './Glossary.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { app, saveSettings, type Theme } from './state.svelte';
 	import { initMidi, listInputs, selectInput, onDevicesChanged, onLog, setLogging, midiLog, summarize, type MidiLogEntry } from './midi';
@@ -12,6 +13,7 @@
 	let calibrating = $state<number | null>(null); // channel waiting for an open string
 	let mode = $state<'Strum' | 'Synth'>('Strum');
 	let off: (() => void) | null = null;
+	let offDevices: (() => void) | null = null;
 
 	async function refresh() {
 		const a = await initMidi();
@@ -26,7 +28,7 @@
 
 	onMount(async () => {
 		await refresh();
-		onDevicesChanged(() => refresh());
+		offDevices = onDevicesChanged(() => refresh());
 		off = onLog((e) => {
 			if (calibrating !== null && e.type === 'on') {
 				const open = app.settings.mustangOpen.slice();
@@ -44,6 +46,7 @@
 
 	onDestroy(() => {
 		off?.();
+		offDevices?.();
 		setLogging(false);
 	});
 
@@ -83,6 +86,7 @@
 </script>
 
 <div class="settings">
+	<p class="jump"><a href="#glossary" onclick={(e) => { e.preventDefault(); document.getElementById('glossary')?.scrollIntoView({ behavior: 'smooth' }); }}>Glossary: every key and what it does ↓</a></p>
 	<section>
 		<h2>Appearance</h2>
 		<div class="themes">
@@ -97,6 +101,7 @@
 		<h2>Editing</h2>
 		<label class="row"><span>Default grouping size (new meters)</span><input type="number" min="1" max="16" bind:value={app.settings.groupSize} onchange={saveSettings} /></label>
 		<label class="row"><span>Highest fret</span><input type="number" min="12" max="36" bind:value={app.settings.maxFret} onchange={saveSettings} /></label>
+		<label class="row"><span>Sound notes as you place or move them</span><input type="checkbox" bind:checked={app.settings.soundOnEdit} onchange={saveSettings} /></label>
 		<label class="row"><span>Step entry from the guitar (when not recording)</span><input type="checkbox" bind:checked={app.settings.stepEntry} onchange={saveSettings} /></label>
 	</section>
 
@@ -177,6 +182,11 @@
 			</table>
 		</div>
 	</section>
+	<section class="wide" id="glossary">
+		<h2>Glossary</h2>
+		<p class="mute">Every key and what it does, starting with the basics. F1 shows this list anywhere.</p>
+		<Glossary />
+	</section>
 </div>
 
 <style>
@@ -194,8 +204,13 @@
 		gap: var(--space-2xs);
 		align-content: start;
 	}
-	.logger {
+	.logger,
+	.wide,
+	.jump {
 		grid-column: 1 / -1;
+	}
+	.jump a {
+		color: var(--primary);
 	}
 	.row {
 		display: flex;
@@ -204,8 +219,15 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 	}
+	label.row {
+		flex-wrap: nowrap;
+	}
+	label.row select {
+		min-width: 0;
+		flex: 1;
+	}
 	.row input[type='number'] {
-		width: 7ch;
+		width: 8ch;
 	}
 	.themes {
 		display: flex;
@@ -222,7 +244,7 @@
 		align-items: center;
 	}
 	.open input {
-		width: 6ch;
+		width: 8ch;
 	}
 	p {
 		margin: 0;

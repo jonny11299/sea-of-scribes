@@ -116,3 +116,38 @@ export function retargetPitches(
 		n.pitches = n.pitches.map((p, j) => ({ ...p, str: planned[i][j].str, fret: planned[i][j].fret }));
 	});
 }
+
+/** A run's lowest fret counts as at least this: open strings and the first frets are easy to reach. */
+export const RUN_FLOOR = 3;
+/** A note this many frets or more above the run's lowest fret goes up a string. */
+export const RUN_REACH = 5;
+
+/**
+ * String and fret for a single note that follows a run. `run` is the notes just before it that sit on one
+ * string, nearest last. The note stays on the run's string unless it is RUN_REACH frets or more above
+ * the run's lowest fret (counted as at least RUN_FLOOR), when it moves to the next higher string.
+ * A note below the string's open note goes to the nearest lower string that has it.
+ * Returns null when there's no run to follow.
+ */
+export function runFinger(midi: number, tuning: TuningDef, run: Pitch[], maxFret = MAX_FRET): Pitch | null {
+	if (!run.length) return null;
+	const open = openStrings(tuning);
+	const count = open.length - 1;
+	const s = run[run.length - 1].str;
+	const low = Math.max(RUN_FLOOR, Math.min(...run.map((p) => p.fret)));
+	const f = midi - open[s];
+	if (f >= 0 && f <= maxFret && f < low + RUN_REACH) return { str: s, fret: f };
+	if (f >= 0) {
+		const up = s - 1; // 1 = highest string
+		if (up >= 1) {
+			const f2 = midi - open[up];
+			if (f2 >= 0 && f2 <= maxFret) return { str: up, fret: f2 };
+		}
+		return f <= maxFret ? { str: s, fret: f } : null;
+	}
+	for (let t = s + 1; t <= count; t++) {
+		const f2 = midi - open[t];
+		if (f2 >= 0 && f2 <= maxFret) return { str: t, fret: f2 };
+	}
+	return null;
+}

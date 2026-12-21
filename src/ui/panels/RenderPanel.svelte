@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { app, editor, setPreview, say } from '../state.svelte';
-	import { GRIDS, renderTake, type GridId, type RenderResult } from '../../engine/quantize';
+	import { GRIDS, renderTake, tupletSpans, type GridId, type RenderResult } from '../../engine/quantize';
 	import { takeMeters } from '../recorder';
 	import type { Take } from '../../engine/take';
 
@@ -11,6 +11,8 @@
 	let mode = $state<'overwrite' | 'merge'>(r.replaceTake ? 'overwrite' : app.settings.commitMode);
 	let result: RenderResult | null = null;
 	let info = $state('');
+	const written = tupletSpans(editor().track, editor().layout(), r.start);
+	let snap = $state(false);
 
 	function toggle(id: GridId) {
 		grids = grids.includes(id) ? grids.filter((g) => g !== id) : [...grids, id];
@@ -21,6 +23,7 @@
 		const opts = {
 			grids: $state.snapshot(grids) as GridId[],
 			legato,
+			tuplets: snap && mode === 'overwrite' ? written : [],
 			chordWindowMs: app.settings.chordWindowMs,
 			velocity: $state.snapshot(app.settings.velocity)
 		};
@@ -85,7 +88,9 @@
 
 	<fieldset>
 		<legend>Bar structure</legend>
-		<label class="mute" title="Not built yet — see DECISIONS.md"><input type="checkbox" disabled /> Snap to tuplets already written</label>
+		<label class:mute={!written.length || mode === 'merge'} title={written.length ? 'Notes played inside a tuplet of the target measures keep that tuplet' : 'The target measures have no tuplets'}>
+			<input type="checkbox" bind:checked={snap} disabled={!written.length || mode === 'merge'} /> Snap to tuplets already written
+		</label>
 	</fieldset>
 
 	<label class="row">
@@ -106,6 +111,7 @@
 <style>
 	.panel {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2xs);
 	}
 	fieldset {

@@ -6,6 +6,15 @@ import '@fontsource/geist-mono/700.css';
 import '@fontsource-variable/roboto-mono';
 import './styles/global.css';
 import App from './App.svelte';
+import { app as state, editor, sound } from './ui/state.svelte';
+
+// The music font alphaTab ships (public/font), for the toolbar's note glyphs.
+const bravura = new FontFace('Bravura Toolbar', `url("${new URL('font/Bravura.woff2', document.baseURI).href}")`);
+document.fonts.add(bravura);
+void bravura.load();
+
+// The browser tests read the live state through this; not in the built app.
+if (import.meta.env.DEV) Object.assign(window, { sos: { app: state, editor, sound } });
 
 const app = mount(App, { target: document.getElementById('app')! });
 

@@ -4,6 +4,8 @@
 	import TopBar from './ui/TopBar.svelte';
 	import ScoreView from './ui/ScoreView.svelte';
 	import StatusBar from './ui/StatusBar.svelte';
+	import Palette from './ui/Palette.svelte';
+	import HelpBox from './ui/HelpBox.svelte';
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
 	import RecordingPanel from './ui/panels/RecordingPanel.svelte';
@@ -12,7 +14,7 @@
 	import RenderPanel from './ui/panels/RenderPanel.svelte';
 	import { handleKey, menuAction } from './ui/keys';
 	import { host } from './ui/platform';
-	import { initMidi, selectInput, onNote, mapMustang } from './ui/midi';
+	import { initMidi, selectInput, onDevicesChanged, onNote, mapMustang } from './ui/midi';
 	import { isRecording } from './ui/recorder';
 	import { fingerChord } from './engine/fingering';
 	import type { Pitch } from './engine/model';
@@ -24,6 +26,11 @@
 	] as const;
 
 	const scoreTab = $derived(app.tab === 'notate' || app.tab === 'tab');
+	// The score keeps the view it last had while Settings or Synth Engine is open.
+	let lastView = $state<'notate' | 'tab'>('notate');
+	$effect.pre(() => {
+		if (app.tab === 'notate' || app.tab === 'tab') lastView = app.tab;
+	});
 	const anyPanel = $derived(app.render || app.panels.recording || app.panels.velocity || app.panels.tuning);
 
 	onMount(() => {
@@ -40,17 +47,22 @@
 		// MIDI: step entry from the guitar when not recording.
 		let pending: { pitches: Pitch[]; vel: number; timer: number } | null = null;
 		let offNote: (() => void) | undefined;
+		let offDevices: (() => void) | undefined;
 		initMidi().then((a) => {
 			if (!a) return;
-			const id = selectInput(app.settings.midiInputId);
-			if (id && !app.settings.midiInputId) {
-				app.settings.midiInputId = id;
-				saveSettings();
-			}
+			const connect = () => {
+				const id = selectInput(app.settings.midiInputId);
+				if (id && !app.settings.midiInputId) {
+					app.settings.midiInputId = id;
+					saveSettings();
+				}
+			};
+			connect();
+			offDevices = onDevicesChanged(connect); // a guitar plugged in later
 			offNote = onNote((m) => {
 				if (!m.on) return;
 				if (!isRecording()) app.hits = [...app.hits.slice(-23), { vel: m.vel, t: performance.now() }];
-				if (isRecording() || !app.settings.stepEntry || !scoreTab || app.box) return;
+				if (isRecording() || !app.settings.stepEntry || !scoreTab || app.box || app.render) return;
 				const p = mapMustang(m.channel, m.note, app.settings.mustangOpen) ?? fingerChord([m.note], editor().tuning)?.[0];
 				if (!p) return;
 				if (!pending) pending = { pitches: [], vel: m.vel, timer: 0 };
@@ -67,6 +79,7 @@
 		return () => {
 			offMenu?.();
 			offNote?.();
+			offDevices?.();
 			window.removeEventListener('beforeunload', beforeUnload);
 		};
 	});
@@ -75,12 +88,16 @@
 <svelte:window onkeydown={handleKey} />
 
 <div class="app">
-	<TopBar />
-	<main class:with-panels={scoreTab}>
+	<header>
+		<TopBar />
+		{#if scoreTab}<div inert={!!app.render || !!app.recording}><Palette /></div>{/if}
+	</header>
+	<main>
+		<!-- Stays mounted behind the other windows: alphaTab and its sound font load once. -->
+		<div class="score" aria-label="Score" class:behind={!scoreTab}>
+			<ScoreView view={lastView} active={scoreTab} />
+		</div>
 		{#if scoreTab}
-			<div class="score" aria-label="Score">
-				<ScoreView view={app.tab === 'tab' ? 'tab' : 'notate'} />
-			</div>
 			<aside class="side" class:open={anyPanel}>
 				<div class="toggles" role="toolbar" aria-label="Panels">
 					{#each panelList as p (p.id)}
@@ -107,9 +124,9 @@
 				{/if}
 			</aside>
 		{:else if app.tab === 'settings'}
-			<SettingsWindow />
+			<div class="window"><SettingsWindow /></div>
 		{:else}
-			<div class="synth">
+			<div class="synth window">
 				<h1>Synth Engine</h1>
 				<p class="mute">Empty in v1.0. Playback runs through alphaTab until our own synth and sampler read the score directly.</p>
 			</div>
@@ -124,6 +141,8 @@
 	{/key}
 {/if}
 
+{#if app.help}<HelpBox />{/if}
+
 <style>
 	.app {
 		height: 100vh;
@@ -134,15 +153,25 @@
 		min-height: 0;
 		position: relative;
 	}
-	main.with-panels {
+	main {
 		display: grid;
-		grid-template-columns: 1fr auto;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-rows: minmax(0, 1fr);
 	}
 	.score {
 		min-width: 0;
 		min-height: 0;
 		/* Score sizing follows the container, so opening a panel rescales it (container query units). */
 		container-type: inline-size;
+	}
+	.behind {
+		visibility: hidden;
+	}
+	.window {
+		position: absolute;
+		inset: 0;
+		overflow: auto;
+		background: var(--bg);
 	}
 	.side {
 		display: grid;
@@ -166,6 +195,7 @@
 		overflow: auto;
 		padding: var(--space-s);
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-l);
 		align-content: start;
 		border-left: var(--hair) solid var(--border);

@@ -1,5 +1,5 @@
-import { type Fraction, frac, isZero, eq } from './fraction';
-import { shorter, longer, toggleDot } from './durations';
+import { type Fraction, frac, isZero, eq, add, sub, gt, gte, lt, lte, sum, ZERO } from './fraction';
+import { shorter, longer, toggleDot, isDotted, decomposeRests } from './durations';
 import {
 	type Score,
 	type ScoreEvent,
@@ -12,12 +12,13 @@ import {
 	trackTuning,
 	cloneWithNewIds
 } from './model';
-import { layoutTrack, spaceLeft, type TrackLayout } from './layout';
+import { layoutTrack, spaceLeft, realLength, type TrackLayout } from './layout';
 import { type ResolvedMeasure, parseMeterEntry, resolveMeasures, rotateGrouping } from './meter';
-import { type Letter, letterToMidi, scaleStep, parseKey } from './pitch';
+import { type Letter, letterToMidi, scaleStep, parseKey, halfStepSpelling } from './pitch';
 import { applyTuplet, parseTupletEntry } from './tuplets';
 import { locate, leaves, siblingRange, type Leaf } from './tree';
-import { fingerChord, pitchOf, refingerPitch, MAX_FRET, transposeShapes, transposePitches, retargetPitches } from './fingering';
+import { type Item, item, flatten, growInto, pack } from './reflow';
+import { fingerChord, runFinger, pitchOf, refingerPitch, MAX_FRET, transposeShapes, transposePitches, retargetPitches } from './fingering';
 import { openStrings, type TuningDef } from './tunings';
 import { readScore, writeScore } from './scoreXml';
 import type { RenderResult } from './quantize';
@@ -47,6 +48,36 @@ interface Snapshot {
  * The editing engine behind the keyboard and mouse. No UI: every hotkey in the spec maps to a method.
  * Methods that change the score are undoable; on error the score is left unchanged and `message` set.
  */
+/** Rests lasting `len` (written values of the container they go in). */
+function restsFor(len: Fraction): ScoreEvent[] {
+	try {
+		return decomposeRests(len).map((d) => ({ kind: 'rest' as const, id: newId(), dur: d }));
+	} catch {
+		throw new Error('That would cut a tuplet in half');
+	}
+}
+
+/**
+ * Removes `amount` of time from a container starting at index `at`: covered events go, a partly
+ * covered note or rest leaves rests for its remainder. Returns the time it couldn't find there.
+ */
+function writeOver(container: ScoreEvent[], at: number, amount: Fraction): Fraction {
+	let left = amount;
+	while (gt(left, ZERO) && at < container.length) {
+		const x = container[at];
+		const len = realLength(x);
+		if (lte(len, left)) {
+			container.splice(at, 1);
+			left = sub(left, len);
+			continue;
+		}
+		if (x.kind === 'tuplet') throw new Error('That would cut into the next tuplet');
+		container.splice(at, 1, ...restsFor(sub(len, left)));
+		return ZERO;
+	}
+	return left;
+}
+
 export class Editor {
 	score: Score;
 	cursor: Cursor = { measure: 0, id: null };
@@ -59,6 +90,8 @@ export class Editor {
 	/** Increments on every change, for UI reactivity. */
 	revision = 0;
 	dirty = false;
+	/** Called with the pitches of a note just placed or moved, so the UI can sound it. */
+	onSound: ((pitches: Pitch[]) => void) | null = null;
 
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
@@ -182,6 +215,15 @@ export class Editor {
 		this.emit();
 	}
 
+	private sound(pitches: Pitch[] | undefined) {
+		if (pitches?.length) this.onSound?.(pitches.map((p) => ({ str: p.str, fret: p.fret })));
+	}
+
+	/** Sounds the note at the cursor (or the given note). */
+	private soundNote(n: ScoreEvent | null | undefined = this.cursorEvent()) {
+		if (n?.kind === 'note') this.sound(n.pitches);
+	}
+
 	fail(message: string) {
 		this.message = message;
 		this.emit();
@@ -256,6 +298,41 @@ export class Editor {
 		});
 	}
 
+	selectAll() {
+		const all = leaves(this.track);
+		if (!all.length) return;
+		this.move(() => {
+			const last = all[all.length - 1];
+			this.anchor = all[0].event.id;
+			this.cursor = { measure: last.measureIndex, id: last.event.id };
+		});
+	}
+
+	/** Grows or shrinks the selection by one note. */
+	extend(dir: 1 | -1) {
+		const all = leaves(this.track);
+		const i = all.findIndex((l) => l.event.id === this.cursor.id);
+		const to = all[i + dir];
+		if (i < 0 || !to) return;
+		this.move(() => {
+			this.anchor ??= this.cursor.id;
+			this.cursor = { measure: to.measureIndex, id: to.event.id };
+		});
+	}
+
+	/** To the first note of the previous / next measure. */
+	jumpMeasure(dir: 1 | -1) {
+		this.goTo(this.cursor.measure + dir);
+	}
+
+	/** To the first note of a measure, or its append position when empty. */
+	goTo(measureIndex: number) {
+		const m = Math.max(0, Math.min(measureIndex, this.track.measures.length - 1));
+		const l = leaves(this.track).find((x) => x.measureIndex === m);
+		if (l) this.select(l.event.id);
+		else this.selectEnd(m);
+	}
+
 	clearRange() {
 		if (this.anchor) this.move(() => (this.anchor = null));
 	}
@@ -276,24 +353,60 @@ export class Editor {
 		});
 	}
 
-	/** Right: next note or rest; past the end of the score it creates a rest of the current value. */
-	right() {
+	/** Right: next note or rest; past the end, Notate creates a note and Tab an empty slot (a rest). Never changes a value. */
+	right(view: View = 'notate') {
 		const all = leaves(this.track);
-		const i = this.cursor.id ? all.findIndex((l) => l.event.id === this.cursor.id) : -1;
-		if (this.cursor.id && i >= 0 && i < all.length - 1) {
+		const next = this.cursor.id
+			? all[all.findIndex((l) => l.event.id === this.cursor.id) + 1]
+			: this.hasSpace(this.cursor.measure)
+				? undefined
+				: all.find((l) => l.measureIndex > this.cursor.measure);
+		if (next) {
 			this.move(() => {
 				this.anchor = null;
-				this.cursor = { measure: all[i + 1].measureIndex, id: all[i + 1].event.id };
+				this.cursor = { measure: next.measureIndex, id: next.event.id };
 			});
 			return;
 		}
-		// At the end: create a rest (as Guitar Pro creates an empty beat).
+		if (view === 'notate') return this.placeAtEnd(this.cursor.measure, view);
+		// Tab: an empty slot to type a fret into, on any string.
 		this.edit(() => {
 			this.anchor = null;
-			if (this.cursor.id) this.cursor = { measure: this.cursor.measure, id: null };
-			const r: ScoreEvent = { kind: 'rest', id: newId(), dur: this.entryDur };
-			this.append(r);
+			this.cursor = { measure: this.cursor.measure, id: null };
+			this.append({ kind: 'rest', id: newId(), dur: this.entryDur });
 		});
+	}
+
+	/** Whether a measure has room for another event. */
+	private hasSpace(measureIndex: number): boolean {
+		return !isZero(spaceLeft(layoutTrack(this.track, this.settings.groupSize), measureIndex));
+	}
+
+	/**
+	 * The single notes just before a position that sit on one string, nearest last (a chord ends the run).
+	 * `beforeId` null means the append position of the cursor's measure.
+	 */
+	private runBefore(beforeId: string | null): Pitch[] {
+		const all = leaves(this.track);
+		let i = beforeId ? all.findIndex((l) => l.event.id === beforeId) : all.filter((l) => l.measureIndex <= this.cursor.measure).length;
+		if (i < 0) i = all.length;
+		const run: Pitch[] = [];
+		for (let j = i - 1; j >= 0; j--) {
+			const e = all[j].event;
+			if (e.kind !== 'note') continue;
+			if (e.pitches.length !== 1) break;
+			if (run.length && e.pitches[0].str !== run[0].str) break;
+			run.unshift(e.pitches[0]);
+		}
+		return run;
+	}
+
+	/** Fingering for one new pitch at a position: follow the run before it, or else stay near the note before. */
+	private fingerAt(midi: number, beforeId: string | null): Pitch[] | null {
+		const r = runFinger(midi, this.tuning, this.runBefore(beforeId), this.settings.maxFret);
+		if (r) return [r];
+		const near = this.previousNote()?.pitches[0];
+		return fingerChord([midi], this.tuning, [near?.str], this.settings.maxFret, near?.fret);
 	}
 
 	/** The last note before the cursor (for octave choice and fingering). */
@@ -332,6 +445,48 @@ export class Editor {
 		else m.events.push(e);
 		this.cursor = { measure: mi, id: e.kind === 'tuplet' ? null : e.id };
 		this.ensureRoomForSpill();
+		// A note longer than the space left becomes tied notes; the cursor goes to the last one.
+		const last = this.splitSpill(mi);
+		if (last) this.cursor = { measure: locate(this.track, last)!.measureIndex, id: last };
+	}
+
+	/**
+	 * Turns a note or rest that runs over the barline at the end of measure `mi` into separate
+	 * notes, one per written value, joined by ties, so each piece can be selected and edited.
+	 * Returns the id of the last piece, or null if nothing spills.
+	 */
+	private splitSpill(mi: number): string | null {
+		const lay = layoutTrack(this.track, this.settings.groupSize);
+		if (!lay.measures[mi] || isZero(lay.measures[mi].spillOut)) return null;
+		const events = this.track.measures[mi].events;
+		const e = events[events.length - 1];
+		if (!e || e.kind === 'tuplet') return null;
+		const parts = lay.measures.flatMap((m) => m.beats.filter((b) => b.event.id === e.id).map((b) => ({ mi: m.index, v: b.written })));
+		const lastTie = e.kind === 'note' ? e.tie : undefined;
+		const pieces = parts.map((p, i) => {
+			let x: Leaf;
+			if (i === 0) x = e;
+			else if (e.kind === 'note') {
+				const { accent: _a, beam: _b, ...rest } = e;
+				void _a;
+				void _b;
+				x = { ...rest, id: newId(), pitches: e.pitches.map(({ tech: _t, ...p }) => (void _t, { ...p })) };
+			} else x = { kind: 'rest', id: newId(), dur: e.dur };
+			x.dur = p.v;
+			if (x.kind === 'note') x.tie = true; // the last piece is fixed below
+			return { mi: p.mi, x };
+		});
+		events.pop();
+		events.push(...pieces.filter((p) => p.mi === mi).map((p) => p.x));
+		const later = new Map<number, Leaf[]>();
+		for (const p of pieces) if (p.mi !== mi) later.set(p.mi, [...(later.get(p.mi) ?? []), p.x]);
+		for (const [k, xs] of later) this.track.measures[k].events.unshift(...xs);
+		const end = pieces[pieces.length - 1].x;
+		if (end.kind === 'note') {
+			if (lastTie) end.tie = true;
+			else delete end.tie;
+		}
+		return end.id;
 	}
 
 	/** Adds measures at the end while the last note spills past the final barline. */
@@ -348,8 +503,12 @@ export class Editor {
 	private advance() {
 		const all = leaves(this.track);
 		const i = all.findIndex((l) => l.event.id === this.cursor.id);
-		if (i >= 0 && i < all.length - 1) this.cursor = { measure: all[i + 1].measureIndex, id: all[i + 1].event.id };
-		else if (i >= 0) this.cursor = { measure: all[i].measureIndex, id: null };
+		if (i < 0) return;
+		const here = all[i].measureIndex;
+		const next = all[i + 1];
+		// Finish filling this measure before moving on to the notes of a later one.
+		if (next && (next.measureIndex === here || !this.hasSpace(here))) this.cursor = { measure: next.measureIndex, id: next.event.id };
+		else this.cursor = { measure: here, id: null };
 	}
 
 	private replaceEvent(id: string, next: ScoreEvent) {
@@ -362,18 +521,18 @@ export class Editor {
 
 	/** Notate: A–G enters that pitch at the cursor (nearest octave to the previous note) and advances. */
 	letter(letter: Letter) {
+		let f: Pitch[] | null = null;
 		this.edit(() => {
 			const prev = this.previousNote();
 			const t = this.tuning;
 			const prevMidi = prev ? pitchOf(t, prev.pitches[0]) : t.kind === 'bass' ? 40 : 57;
 			const key = this.resolved()[this.cursor.measure]?.key ?? 0;
 			const midi = letterToMidi(letter, key, prevMidi);
-			const near = prev?.pitches[0];
-			const f = fingerChord([midi], t, [near?.str], this.settings.maxFret, near?.fret);
+			f = this.fingerAt(midi, this.cursor.id);
 			if (!f) throw new Error(`${letter} is out of range for this tuning`);
 			this.writePitches(f);
 			this.advance();
-		});
+		}) && this.sound(f!);
 	}
 
 	/** Step entry from the guitar: a note or chord lands at the cursor with the selected value. */
@@ -386,6 +545,11 @@ export class Editor {
 
 	/** Writes pitches at the cursor: replaces a note/rest's pitches, or appends a new note. */
 	private writePitches(pitches: Pitch[], vel?: number) {
+		if (!this.cursor.id && !this.hasSpace(this.cursor.measure)) {
+			// The end of a full measure: carry on at the first note of the next one, if it has any.
+			const next = leaves(this.track).find((l) => l.measureIndex === this.cursor.measure + 1);
+			if (next) this.cursor = { measure: next.measureIndex, id: next.event.id };
+		}
 		const cur = this.cursorEvent();
 		if (cur) {
 			const n: NoteEvent = {
@@ -416,20 +580,24 @@ export class Editor {
 				pitches.sort((a, b) => a.str - b.str);
 				cur.pitches = pitches;
 			} else this.writePitches([{ str: this.string, fret }]);
-		});
+		}) && this.sound([{ str: this.string, fret }]);
 	}
 
-	/** Click past the last note of a measure: place a note there. */
-	placeAtEnd(measureIndex: number, view: View) {
+	/** Click (or Right) past the last note of a measure: place a note there, or in the next measure if it is full. */
+	placeAtEnd(measureIndex: number, view: View, midi?: number) {
 		this.edit(() => {
 			this.anchor = null;
 			this.cursor = { measure: measureIndex, id: null };
-			if (view === 'tab') this.writePitches([{ str: this.string, fret: 0 }]);
+			if (midi !== undefined) {
+				const f = this.fingerAt(midi, null);
+				if (!f) throw new Error('That pitch is out of range for this tuning');
+				this.writePitches(f);
+			} else if (view === 'tab') this.writePitches([{ str: this.string, fret: 0 }]);
 			else {
 				const prev = this.previousNote();
 				this.writePitches(prev ? prev.pitches.map((p) => ({ str: p.str, fret: p.fret })) : [this.defaultPitch()]);
 			}
-		});
+		}) && this.soundNote();
 	}
 
 	private defaultPitch(): Pitch {
@@ -456,11 +624,14 @@ export class Editor {
 				const moved = n.pitches.map((p) => {
 					const midi = pitchOf(t, p);
 					const target = kind === 'octave' ? midi + 12 * dir : kind === 'half' ? midi + dir : scaleStep(midi, dir, key);
-					const r = refingerPitch(p, target, t, this.settings.maxFret);
+					// A single note follows the run of notes before it onto the right string.
+					const run = n.pitches.length === 1 ? runFinger(target, t, this.runBefore(n.id), this.settings.maxFret) : null;
+					const r = run ? { ...p, ...run } : refingerPitch(p, target, t, this.settings.maxFret);
 					if (!r) throw new Error('That pitch is out of range for this tuning');
 					const { spell: _s, ...rest } = r;
 					void _s;
-					return rest;
+					const sp = kind === 'octave' ? p.spell : halfStepSpelling(midi, target, key, p.spell);
+					return sp ? { ...rest, spell: sp } : rest;
 				});
 				const strs = new Set(moved.map((p) => p.str));
 				n.pitches =
@@ -471,13 +642,19 @@ export class Editor {
 								throw new Error("Can't finger that chord");
 							})());
 			}
-		});
+		}) && this.soundNote(notes.find((n) => n.id === this.cursor.id) ?? notes[notes.length - 1]);
 	}
 
 	/** Tab Up/Down: move the cursor to the string above / below. */
 	moveString(dir: -1 | 1) {
 		const count = openStrings(this.tuning).length - 1;
 		this.move(() => (this.string = Math.max(1, Math.min(count, this.string + dir))));
+	}
+
+	/** Puts the Tab cursor on a string (clicking a tab line). */
+	setString(str: number) {
+		const count = openStrings(this.tuning).length - 1;
+		this.move(() => (this.string = Math.max(1, Math.min(count, str))));
 	}
 
 	/** Tab Shift+Up/Down: fret up / down one on the cursor string. */
@@ -493,7 +670,7 @@ export class Editor {
 				p.fret = f;
 				delete p.spell;
 			}
-		});
+		}) && this.soundNote(notes.find((n) => n.id === this.cursor.id) ?? notes[notes.length - 1]);
 	}
 
 	// ───────────── durations and marks ─────────────
@@ -515,9 +692,67 @@ export class Editor {
 			this.move(() => (this.entryDur = f(this.entryDur)));
 			return;
 		}
-		this.mapSelected((e) => (e.dur = f(e.dur)));
+		this.resizeSelected(f);
+	}
+
+	/**
+	 * Changes the value of the selected notes. A single note that grows writes over what follows it,
+	 * as MuseScore does; past the barline it carries on as tied notes in the next measure.
+	 */
+	private resizeSelected(f: (d: Fraction) => Fraction) {
+		const sel = this.selectedLeaves();
+		if (sel.length === 1) {
+			const e = sel[0];
+			const dur = f(e.dur);
+			if (!gt(dur, e.dur)) this.mapSelected((x) => (x.dur = dur));
+			else
+				this.edit(() => {
+					this.growOver(e.id, dur);
+					this.ensureRoomForSpill();
+				});
+		} else this.mapSelected((e) => (e.dur = f(e.dur)));
 		const cur = this.cursorEvent();
 		if (cur) this.entryDur = cur.dur;
+	}
+
+	/** Lengthens an event and removes (or trims to rests) whatever it now covers. */
+	private growOver(id: string, dur: Fraction) {
+		const loc = locate(this.track, id);
+		if (!loc || loc.event.kind === 'tuplet') return;
+		const e = loc.event;
+		if (loc.parents.length) {
+			// Inside a tuplet the tuplet's length would change; keep the plain behaviour.
+			e.dur = dur;
+			return;
+		}
+		this.reflow(loc.measureIndex, (items) => {
+			const a = items.findIndex((it) => it.e === e);
+			const old = items[a].len;
+			e.dur = dur;
+			items[a] = item(e);
+			return growInto(items, a + 1, sub(items[a].len, old));
+		});
+	}
+
+	/** Runs a timing edit on the stream of time from a measure on, then lays it back into measures (see reflow.ts). */
+	private reflow(measureIndex: number, fn: (items: Item[]) => number) {
+		const layout = layoutTrack(this.track, this.settings.groupSize);
+		const resolved = resolveMeasures(this.track, this.settings.groupSize);
+		let m0 = measureIndex;
+		while (m0 > 0 && !isZero(layout.measures[m0].carryIn)) m0--;
+		const items = flatten(this.track, layout, m0);
+		const editEnd = fn(items);
+		pack(this.track, resolved, layout, m0, items, editEnd);
+	}
+
+	/** Sets a plain value (toolbar): on the selection, or for the next note at the append position. Keeps dots. */
+	setValue(value: Fraction) {
+		const to = (d: Fraction) => (isDotted(d) ? toggleDot(value) : value);
+		if (!this.selectedLeaves().length) {
+			this.move(() => (this.entryDur = to(this.entryDur)));
+			return;
+		}
+		this.resizeSelected(to);
 	}
 
 	toggleDot() {
@@ -526,9 +761,7 @@ export class Editor {
 			this.move(() => (this.entryDur = toggleDot(this.entryDur)));
 			return;
 		}
-		this.mapSelected((e) => (e.dur = toggleDot(e.dur)));
-		const cur = this.cursorEvent();
-		if (cur) this.entryDur = cur.dur;
+		this.resizeSelected(toggleDot);
 	}
 
 	/** T: tie the selected note to the next one. */
@@ -547,6 +780,30 @@ export class Editor {
 			for (const e of sel)
 				if (e.kind === 'note') this.replaceEvent(e.id, { kind: 'rest', id: e.id, dur: e.dur, ...(e.beam ? { beam: e.beam } : {}) });
 		});
+	}
+
+	/**
+	 * N: turn the selected rests into notes, each with the pitch of the note before it.
+	 * In Tab, a rest with no note before it gets the open string under the cursor.
+	 */
+	toNote(view: View = 'notate') {
+		const rests = this.selectedLeaves().filter((e) => e.kind === 'rest');
+		if (!rests.length) return;
+		this.edit(() => {
+			const all = leaves(this.track).map((l) => l.event);
+			for (const r of rests) {
+				const i = all.findIndex((e) => e.id === r.id);
+				const prev = all.slice(0, i).reverse().find((e): e is NoteEvent => e.kind === 'note');
+				const pitches = prev
+					? prev.pitches.map((p) => ({ str: p.str, fret: p.fret, ...(p.spell ? { spell: p.spell } : {}) }))
+					: view === 'tab'
+						? [{ str: this.string, fret: 0 }]
+						: [this.defaultPitch()];
+				const n: NoteEvent = { kind: 'note', id: r.id, dur: r.dur, pitches, ...(r.beam ? { beam: r.beam } : {}) };
+				this.replaceEvent(r.id, n);
+				all[i] = n;
+			}
+		}) && this.soundNote();
 	}
 
 	/**
@@ -596,12 +853,27 @@ export class Editor {
 		this.edit(() => notes.forEach((n) => (on ? (n.accent = true) : delete n.accent)));
 	}
 
-	/** Sets a technique (h, p, sl) on the note that starts it. Toggles. */
-	setTech(tech: 'h' | 'p' | 'sl') {
-		const notes = this.selectedNotes();
-		if (!notes.length) return;
-		const on = !notes.every((n) => n.pitches.every((p) => p.tech === tech));
-		this.edit(() => notes.forEach((n) => n.pitches.forEach((p) => (on ? (p.tech = tech) : delete p.tech))));
+	/**
+	 * Joins each selected note to the note before it on the same string: a hammer-on or pull-off (whichever the
+	 * frets call for) or a slide. With a range, the first note only starts the run. Toggles.
+	 */
+	join(kind: 'legato' | 'slide') {
+		const all = leaves(this.track).map((l) => l.event);
+		const ids = this.selectedIds();
+		const pairs: { p: Pitch; tech: 'h' | 'p' | 'sl' }[] = [];
+		for (const id of ids.length > 1 ? ids.slice(1) : ids) {
+			const i = all.findIndex((e) => e.id === id);
+			const e = all[i];
+			const prev = all[i - 1];
+			if (e?.kind !== 'note' || prev?.kind !== 'note') continue;
+			for (const p of e.pitches) {
+				const from = prev.pitches.find((x) => x.str === p.str);
+				if (from && from.fret !== p.fret) pairs.push({ p, tech: kind === 'slide' ? 'sl' : p.fret > from.fret ? 'h' : 'p' });
+			}
+		}
+		if (!pairs.length) return this.fail('Needs a different fret on the same string just before the selected note');
+		const off = pairs.every(({ p, tech }) => p.tech === tech);
+		this.edit(() => pairs.forEach(({ p, tech }) => (off ? delete p.tech : (p.tech = tech))));
 	}
 
 	// ───────────── tuplets ─────────────
@@ -623,7 +895,35 @@ export class Editor {
 		return this.edit(() => {
 			const r = siblingRange(this.track, ids);
 			if (!r) throw new Error("A tuplet can't cross a barline");
-			applyTuplet(r.container, r.start, r.end, entry.n, entry.m);
+			if (!r.parents.length) {
+				// Top level: rests fill the time a shorter tuplet frees; a longer one writes over what follows,
+				// pushes later tuplets right, and is split over the barline if it runs past it.
+				const sel = r.container.slice(r.start, r.end + 1);
+				this.reflow(r.measureIndex, (items) => {
+					const a = items.findIndex((it) => it.e === sel[0]);
+					const b = items.findIndex((it) => it.e === sel[sel.length - 1]);
+					const was = sum(items.slice(a, b + 1).map((it) => it.len));
+					const inner = sel.slice();
+					const t = applyTuplet(inner, 0, inner.length - 1, entry.n, entry.m);
+					const now = realLength(t);
+					items.splice(a, b - a + 1, item(t));
+					if (lt(now, was)) {
+						const rests = restsFor(sub(was, now)).map(item);
+						items.splice(a + 1, 0, ...rests);
+						return a + 1 + rests.length;
+					}
+					return growInto(items, a + 1, sub(now, was));
+				});
+				return;
+			}
+			// Inside another tuplet: the same, but it has to fit in the tuplet around it.
+			const was = sum(r.container.slice(r.start, r.end + 1).map(realLength));
+			const t = applyTuplet(r.container, r.start, r.end, entry.n, entry.m);
+			const now = realLength(t);
+			const at = r.container.indexOf(t) + 1;
+			if (lt(now, was)) r.container.splice(at, 0, ...restsFor(sub(was, now)));
+			else if (gt(now, was) && gt(writeOver(r.container, at, sub(now, was)), ZERO))
+				throw new Error("That tuplet doesn't fit inside the tuplet around it");
 		});
 	}
 
@@ -745,6 +1045,31 @@ export class Editor {
 			this.track.measures.splice(b + 1, 0, newMeasure());
 			this.cursor = { measure: b + 1, id: null };
 			this.anchor = null;
+		});
+	}
+
+	/** Removes the selected measures. Later measures keep their meter, key and tempo. One measure always stays. */
+	deleteMeasures() {
+		this.edit(() => {
+			const ms = this.track.measures;
+			const [a, b] = this.selectedMeasures();
+			const before = this.resolved();
+			const next = ms[b + 1];
+			if (next) {
+				const r = before[b + 1];
+				next.time ??= { ...r.time };
+				next.group ??= r.group.slice();
+				next.key ??= r.key;
+				next.bpm ??= r.bpm;
+			}
+			const first = ms[a];
+			ms.splice(a, b - a + 1);
+			if (!ms.length) ms.push({ ...first, id: newId(), events: [], tempos: undefined });
+			this.ensureRoomForSpill();
+			const at = Math.min(a, ms.length - 1);
+			const leaf = leaves(this.track).find((l) => l.measureIndex === at);
+			this.anchor = null;
+			this.cursor = { measure: at, id: a === at && leaf ? leaf.event.id : null };
 		});
 	}
 

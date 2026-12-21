@@ -31,7 +31,7 @@
 	}
 </script>
 
-<header class="bar">
+<div class="bar">
 	<nav class="tabs" aria-label="Windows">
 		{#each tabs as t (t.id)}
 			<button class="tab styled" class:active={app.tab === t.id} onclick={() => (app.tab = t.id)}>{t.label}</button>
@@ -50,7 +50,7 @@
 				onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
 			/>
 		</label>
-		<button class="meter" title="Meter and grouping from the selected measure (Mod+T)" onclick={() => (app.box = { kind: 'meter', initial: '' })}>
+		<button class="meter" title="Meter and grouping from the selected measure (T)" onclick={() => (app.box = { kind: 'meter', initial: '' })}>
 			<span class="sig">{at.time}</span>
 			<span class="mute">{at.group}</span>
 		</button>
@@ -63,7 +63,7 @@
 		>
 			● {app.recording === 'count-in' ? 'Count-in' : app.recording ? 'Recording' : 'Record'}
 		</button>
-		<button aria-pressed={app.playing} title="Play / stop (Space)" onclick={actions.togglePlay} disabled={!app.playerReady && !app.recording}>
+		<button aria-pressed={app.playing} title="Play from the selected note / stop (Space)" onclick={actions.togglePlay} disabled={!app.playerReady && !app.recording}>
 			▶ Play
 		</button>
 		<button title="Stop" onclick={actions.stop}>■ Stop</button>
@@ -81,7 +81,7 @@
 		<button onclick={() => actions.saveProject()}>Save</button>
 		<button onclick={actions.exportGuitarPro} title="Export Guitar Pro 7 (.gp)">Export .gp</button>
 	</div>
-</header>
+</div>
 
 <style>
 	.bar {
@@ -104,7 +104,7 @@
 	}
 	.tab.active {
 		border-color: var(--primary);
-		color: var(--primary);
+		color: var(--heading);
 	}
 	.transport {
 		display: flex;
@@ -122,7 +122,11 @@
 		padding-inline: var(--space-3xs);
 	}
 	.field input[type='number'] {
-		width: 6ch;
+		width: 7ch;
+		text-align: center;
+		padding-inline: var(--space-3xs);
+		/* No spinner arrows: they covered the last digit. */
+		appearance: textfield;
 	}
 	.meter {
 		display: flex;

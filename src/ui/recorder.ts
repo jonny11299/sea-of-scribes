@@ -50,7 +50,7 @@ interface Session {
 	measures: ResolvedMeasure[];
 	notes: TakeNote[];
 	open: Map<number, { note: TakeNote; ctxOn: number }>; // by string
-	lastVel: Map<number, { vel: number; t: number }>;
+	lastVel: Map<number, { vel: number; t: number; fret: number }>;
 	timer: number;
 	unsub: () => void;
 	scheduledUntil: number; // index into clicks
@@ -128,7 +128,8 @@ function onMidi(m: NoteMsg) {
 		closeString(str, sec);
 		const last = session.lastVel.get(str);
 		// Synth Mode hammer-ons / pull-offs reuse the last strum's velocity (provisional rule; see DECISIONS.md).
-		const legato = !!last && last.vel === m.vel && (m.t - last.t) <= s.legatoWindowMs;
+		// A repeat of the same fret must have been picked again.
+		const legato = !!last && last.vel === m.vel && last.fret !== pos.fret && (m.t - last.t) <= s.legatoWindowMs;
 		const note: TakeNote = {
 			on: sec,
 			off: sec,
@@ -140,7 +141,7 @@ function onMidi(m: NoteMsg) {
 		if (legato) note.legato = true;
 		session.notes.push(note);
 		session.open.set(str, { note, ctxOn: t });
-		session.lastVel.set(str, { vel: m.vel, t: m.t });
+		session.lastVel.set(str, { vel: m.vel, t: m.t, fret: pos.fret });
 		app.hits = [...app.hits.slice(-23), { vel: m.vel, t: performance.now() }];
 	} else {
 		const o = session.open.get(str);

@@ -1,0 +1,154 @@
+/**
+ * Drives the Notate page in a real browser. Start the app first (npm run web or npm run dev), then: npm run test:e2e
+ * Set SHOTS=/some/folder to save screenshots.
+ */
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+const problems = [];
+page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+page.on('pageerror', (e) => problems.push(e.message));
+await page.goto(process.env.URL ?? 'http://localhost:5173');
+await page.waitForSelector('.cursor');
+
+const state = () =>
+	page.evaluate(() => {
+		const { app, editor } = window.sos;
+		const ed = editor();
+		const cur = ed.cursorEvent();
+		return {
+			measures: ed.track.measures.map((m) => m.events.length),
+			durs: ed.track.measures.flatMap((m) => m.events.map((e) => (e.dur ? `${e.dur.n}/${e.dur.d}` : `${e.n}:${e.m}`))),
+			kind: cur?.kind ?? 'end',
+			fret: cur?.pitches?.[0].fret,
+			midi: (() => {
+				const p = cur?.pitches?.[0];
+				if (!p) return undefined;
+				// Sounding pitch from the tuning's note names (strings low → high; str 1 = highest).
+				const names = ed.tuning.strings;
+				const m = /^([A-G])(#|b)?(-?\d+)$/.exec(names[names.length - p.str]);
+				const nat = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]];
+				return (Number(m[3]) + 1) * 12 + nat + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + p.fret;
+			})(),
+			selected: ed.selectedIds().length,
+			meter: ed.resolved()[ed.cursor.measure],
+			playing: app.playing,
+			ready: app.playerReady
+		};
+	});
+const settle = () => page.waitForTimeout(350);
+const press = async (key, times = 1) => {
+	for (let i = 0; i < times; i++) {
+		await page.keyboard.press(key);
+		await page.waitForTimeout(40);
+	}
+	await settle();
+};
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+const score = page.locator('.at.alphaTab');
+const total = (s) => s.measures.reduce((a, b) => a + b, 0);
+const check = async (name, fn) => {
+	await fn();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name.replace(/\W+/g, '-')}.png` });
+	console.log('ok  ', name);
+};
+const playCursorShown = () => page.evaluate(() => getComputedStyle(document.querySelector('.at-cursors')).visibility === 'visible');
+
+try {
+	await check('clicking keeps adding notes', async () => {
+		const box = await score.boundingBox();
+		for (let i = 1; i <= 10; i++) {
+			await page.mouse.click(box.x + 1000, box.y + 80);
+			await settle();
+			assert.equal(total(await state()), i);
+		}
+		assert.deepEqual((await state()).measures, [8, 2]);
+	});
+	await check('arrows move and add but never change a length', async () => {
+		await press('ArrowRight', 5);
+		await press('ArrowLeft', 10);
+		const s = await state();
+		assert.equal(total(s), 15);
+		assert.ok(s.durs.every((d) => d === '1/8'));
+	});
+	await check('only the edit cursor shows while stopped', async () => {
+		assert.equal(await page.locator('.cursor').count(), 1);
+		assert.equal(await playCursorShown(), false);
+	});
+	await check('pitch keys', async () => {
+		const { midi } = await state();
+		await press('Shift+ArrowUp');
+		assert.equal((await state()).midi, midi + 12);
+		await press('Shift+ArrowDown');
+		assert.equal((await state()).midi, midi);
+		await press(`${mod}+ArrowUp`);
+		assert.equal((await state()).midi, midi + 1);
+		await press(`${mod}+ArrowDown`);
+	});
+	await check('value keys and undo', async () => {
+		const before = total(await state());
+		await press('Shift+ArrowRight');
+		assert.equal((await state()).durs[4], '1/4');
+		assert.equal(total(await state()), before - 1, 'a longer note writes over the next eighth');
+		await press(`${mod}+z`);
+		await press('.');
+		assert.equal((await state()).durs[4], '3/16');
+		await press(`${mod}+z`);
+		assert.equal((await state()).durs[4], '1/8');
+		await press('r');
+		assert.equal((await state()).kind, 'rest');
+		await press(`${mod}+z`);
+	});
+	await check('clicking and shift-clicking drawn notes', async () => {
+		const at = (i) =>
+			page.evaluate(async (i) => {
+				const heads = [...document.querySelectorAll('.at.alphaTab svg g[class^="b"]')];
+				const r = heads[i].getBoundingClientRect();
+				return [r.x + 5, r.y + r.height / 2];
+			}, i);
+		await page.mouse.click(...(await at(0)));
+		await settle();
+		assert.equal((await state()).selected, 1);
+		await page.keyboard.down('Shift');
+		await page.mouse.click(...(await at(2)));
+		await page.keyboard.up('Shift');
+		await settle();
+		assert.equal((await state()).selected, 3);
+		assert.equal(total(await state()), 15);
+	});
+	await check('tuplet box', async () => {
+		await press('3');
+		await press('Enter');
+		assert.equal((await state()).durs[0], '3:2');
+	});
+	await check('meter box and Alt+G', async () => {
+		await press(`${mod}+t`);
+		await page.keyboard.type('23/16');
+		await press('Enter');
+		assert.deepEqual((await state()).meter.group, [8, 8, 7]);
+		await press('Alt+g');
+		assert.deepEqual((await state()).meter.group, [8, 7, 8]);
+	});
+	await check('hotkeys work after clicking the Click checkbox', async () => {
+		await page.getByLabel('Click').click();
+		const n = total(await state());
+		await press('ArrowRight', 30);
+		assert.ok(total(await state()) > n);
+	});
+	await check('Space plays and stops', async () => {
+		await page.waitForFunction(() => window.sos.app.playerReady);
+		await press('Space');
+		await page.waitForTimeout(800);
+		assert.equal((await state()).playing, true);
+		assert.equal(await playCursorShown(), true);
+		if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/playing.png` });
+		await press('Space');
+		assert.equal((await state()).playing, false);
+	});
+	assert.deepEqual(problems, []);
+	console.log('ok   no console errors');
+} finally {
+	await browser.close();
+}

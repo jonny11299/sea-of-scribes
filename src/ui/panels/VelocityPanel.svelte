@@ -45,12 +45,12 @@
 	</svg>
 	<p class="mute axis"><span>in →</span><span>↑ out</span></p>
 
+	<label class="row"><span>Accent threshold {v.threshold}</span><input type="range" min="1" max="127" bind:value={app.settings.velocity.threshold} onchange={saveSettings} /></label>
 	<label class="row"><span>In low {v.inLow}</span><input type="range" min="0" max="127" bind:value={app.settings.velocity.inLow} onchange={saveSettings} /></label>
 	<label class="row"><span>In high {v.inHigh}</span><input type="range" min="0" max="127" bind:value={app.settings.velocity.inHigh} onchange={saveSettings} /></label>
 	<label class="row"><span>Out low {v.outLow}</span><input type="range" min="0" max="127" bind:value={app.settings.velocity.outLow} onchange={saveSettings} /></label>
 	<label class="row"><span>Out high {v.outHigh}</span><input type="range" min="0" max="127" bind:value={app.settings.velocity.outHigh} onchange={saveSettings} /></label>
 	<label class="row"><span>Curve {v.curve.toFixed(2)}</span><input type="range" min="-1" max="1" step="0.05" bind:value={app.settings.velocity.curve} onchange={saveSettings} /></label>
-	<label class="row"><span>Accent threshold {v.threshold}</span><input type="range" min="1" max="127" bind:value={app.settings.velocity.threshold} onchange={saveSettings} /></label>
 	<button onclick={reset}>Reset</button>
 	<p class="mute">Hammer-ons and pull-offs are never accented: in Synth Mode they reuse the last strum's velocity.</p>
 </section>
@@ -58,6 +58,7 @@
 <style>
 	.panel {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2xs);
 	}
 	.graph {

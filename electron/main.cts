@@ -2,13 +2,27 @@
  * Electron main process. Allows Web MIDI (without it the page gets no MIDI access), owns file dialogs and
  * project folder I/O, and forwards menu shortcuts to the page so the editor handles them.
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const APP_NAME = 'Sea of Scribes'; // placeholder; the app name isn't chosen yet
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 let win: BrowserWindow | null = null;
+
+// The built page is served from app://sos/ instead of file://, where Chromium refuses the workers
+// alphaTab needs for sound.
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+
+function serveApp() {
+	const root = path.join(__dirname, '..', 'dist');
+	protocol.handle('app', (req) => {
+		const file = path.normalize(path.join(root, decodeURIComponent(new URL(req.url).pathname)));
+		if (!file.startsWith(root + path.sep)) return new Response('Not found', { status: 404 });
+		return net.fetch(pathToFileURL(file).href);
+	});
+}
 
 function createWindow() {
 	win = new BrowserWindow({
@@ -26,7 +40,7 @@ function createWindow() {
 		}
 	});
 	if (DEV_URL) win.loadURL(DEV_URL);
-	else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+	else win.loadURL('app://sos/index.html');
 	win.webContents.setWindowOpenHandler(({ url }) => {
 		shell.openExternal(url);
 		return { action: 'deny' };
@@ -165,6 +179,7 @@ ipcMain.on('app:close-now', () => {
 
 app.setName(APP_NAME);
 app.whenReady().then(() => {
+	serveApp();
 	allowMidi();
 	buildMenu();
 	createWindow();

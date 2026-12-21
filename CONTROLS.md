@@ -58,3 +58,36 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Re-render take button — status bar, when notes from a recording are selected — reopen the render panel with that take; commit replaces the earlier render — step 12
 - Recording panel controls (default grid, count-in, metronome, volume, accent on group starts, chord window, legato window, commit mode) — Recording panel — step 12
 - Velocity panel sliders (in low/high, out low/high, curve, accent threshold), Reset — Velocity panel — map velocities and set the accent line; live dots show incoming hits — step 13
+- Right past the end — Notate — now creates a note (the previous pitch, current value) instead of a rest; Tab still creates a rest to type a fret into — Notate fixes
+- Click anywhere right of the last measure — Notate, Tab — place a note there, starting a new measure when the last one is full (before, only the thin strip before the barline worked) — Notate fixes
+- A–G at the end of an unfilled measure — Notate — fills that measure first, then moves on to the next measure's notes — Notate fixes
+- Hotkeys keep working after clicking the Click checkbox — top bar — Notate fixes
+- Click after the last note — Notate — now places the pitch at the height you clicked, in the key — toolbar pass
+- Click a tab line — Tab — moves the string cursor to that string (and places or selects the note there); the string cursor now shows on empty strings too — toolbar pass
+- Toolbar (values, dot, rest, tie, accent, H/P, slide, tuplet, key, + / − measure, transpose, undo, redo, zoom, keys) — Notate, Tab — buttons for the keyboard commands — toolbar pass
+- Transpose − / + with "re-finger" or "keep shapes" — toolbar — half step; a selected range, or the whole score — toolbar pass
+- V — Notate, Tab — toggle accent — toolbar pass
+- H / S — Notate, Tab — hammer-on or pull-off / slide from the note before on the same string (toggle; with a range, joins the run) — toolbar pass
+- Mod+B / Mod+Backspace — Notate, Tab — add a measure after / delete the selected measures — toolbar pass
+- Mod+Left / Mod+Right — Notate, Tab — previous / next measure — toolbar pass
+- Mod+Shift+Left / Mod+Shift+Right — Notate, Tab — shrink / grow the selection by a note — toolbar pass
+- Mod+A — Notate, Tab — select all notes — toolbar pass
+- Space / Play — now plays from the selected note (from the top when the cursor is at the very end); Space again stops instead of pausing — toolbar pass
+- F1 or the Keys button — every window — list of controls; Escape closes it — toolbar pass
+- Edit menu shortcuts (undo, copy, paste…) inside a text field — desktop app — act on the text, not the score — toolbar pass
+- Snap to tuplets already written — Render panel — notes played inside a tuplet of the target measures keep that tuplet (Overwrite only) — recording pass
+- While recording or previewing a take, editing keys and the toolbar are off; Space still stops — Notate, Tab — recording pass
+- Shift+Right / + / . (longer value) — Notate, Tab — a single note that grows writes over the notes after it; past the barline it ties into the next measure. Several selected notes still just change value — edits pass
+- Mod+Up / Mod+Down — Notate — spells as the same letter sharpened / flattened (B → Bb, C → C#), unless the new note is in the key — edits pass
+- Placing or moving a note sounds it (Settings: "Sound notes as you place or move them", on by default) — Notate, Tab — edits pass
+- Velocity panel: Accent threshold is now the first slider — edits pass
+- L — Notate, Tab — toggle tie to the next note (moved from T, as in Guitar Pro) — keys pass
+- T — Notate, Tab — meter and grouping box (Mod+T still works) — keys pass
+- N — Notate, Tab — turn the selected rests into notes, with the pitch of the note before (in Tab with nothing before: open string under the cursor); the toolbar rest button toggles too — keys pass
+- B — Tab — tempo (BPM) box; Shift+B in Notate and Tab, since B in Notate enters the note B — keys pass
+- 0–9 then Enter (tuplet) — Notate, Tab — a tuplet shorter than the notes it was made from is followed by rests for the freed time; a longer one writes over what follows. Later notes keep their time. Refused if it won't fit in the measure (or inside the tuplet around it) — keys pass
+- Notes entered or lengthened past the barline — Notate, Tab — become separate tied notes, each selectable with the mouse and arrows — keys pass
+- Shift+B — Notate, Tab — tempo (BPM) box; plain B is the note B everywhere (replaces "B in Tab") — glossary pass
+- Glossary — Settings (link at the top, section at the bottom) and F1 — every control in sections for learning: getting around, writing notes, Shift, Cmd/Ctrl, Alt, hotkeys, the boxes, recording — glossary pass
+- Tuplet past the barline — Notate, Tab — split over the barline into two tuplets of the same ratio with the note across it tied; if that can't be written, it moves to the next measure with rests before it; a tuplet in the way is pushed right, out of the following rests — glossary pass
+- Writing or moving a single note after a run on one string (letters, clicks, ↑ ↓) — Notate — goes up a string once it is 5 frets or more above the run's lowest fret (frets under 3 count as 3) — glossary pass

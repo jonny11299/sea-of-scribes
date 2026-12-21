@@ -1,13 +1,14 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import * as alphaTab from '@coderline/alphatab';
 	import { app, editor, say, preview } from './state.svelte';
 	import { player } from './player';
 	import { toAlphaTab, type AdapterResult } from '../engine/adapter/alphatab';
-	import { groupingToString, timeToString } from '../engine/meter';
+	import { groupingToString } from '../engine/meter';
+	import { clickTarget, pitchAt, stringAt } from './hit';
 	import { toString as fracStr } from '../engine/fraction';
 
-	let { view }: { view: 'notate' | 'tab' } = $props();
+	let { view, active }: { view: 'notate' | 'tab'; active: boolean } = $props();
 
 	let scroller: HTMLDivElement;
 	let host: HTMLDivElement;
@@ -25,14 +26,20 @@
 	let cursorRect = $state<Rect | null>(null);
 	let stringRect = $state<Rect | null>(null);
 	let barLabels = $state<{ x: number; y: number; text: string; index: number }[]>([]);
+	const empty = $derived.by(() => {
+		void app.rev;
+		return editor().track.measures.every((m) => !m.events.length);
+	});
 	let fillMarks = $state<{ x: number; y: number; text: string; over: boolean }[]>([]);
 
 	function cssColor(name: string): alphaTab.model.Color {
 		const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#000000';
 		const c = document.createElement('canvas').getContext('2d')!;
 		c.fillStyle = v;
-		const hex = c.fillStyle as string; // normalised #rrggbb
-		const n = parseInt(hex.slice(1), 16);
+		const s = c.fillStyle as string; // normalised: #rrggbb, or rgba(r, g, b, a) when translucent
+		const rgba = s.match(/[\d.]+/g)?.map(Number) ?? [];
+		if (s.startsWith('rgba')) return new alphaTab.model.Color(rgba[0], rgba[1], rgba[2], Math.round(rgba[3] * 255));
+		const n = parseInt(s.slice(1), 16);
 		return new alphaTab.model.Color((n >> 16) & 255, (n >> 8) & 255, n & 255, 255);
 	}
 
@@ -52,7 +59,10 @@
 		s.core.engine = 'svg';
 		s.core.includeNoteBounds = true;
 		s.display.layoutMode = alphaTab.LayoutMode.Page;
-		s.display.scale = 1.0;
+		s.display.scale = app.settings.zoom;
+		// Shown elsewhere in the app, or noise on a one-track score.
+		for (const el of [alphaTab.NotationElement.TrackNames, alphaTab.NotationElement.GuitarTuning, alphaTab.NotationElement.EffectDynamics])
+			s.notation.elements.set(el, false);
 		s.player.enablePlayer = true;
 		s.player.soundFont = new URL('soundfont/sonivox.sf2', document.baseURI).href;
 		s.player.scrollElement = scroller;
@@ -61,7 +71,7 @@
 		s.player.enablePlaybackRangeSelection = false;
 		applyTheme(s);
 		api = new alphaTab.AlphaTabApi(host, s);
-		player.attach(api);
+		player.attach(api, startTick);
 		api.postRenderFinished.on(() => {
 			rendered++;
 		});
@@ -94,9 +104,10 @@
 				});
 				app.warnings = result.warnings;
 				applyTheme(api.settings);
+				api.settings.display.scale = app.settings.zoom;
 				api.updateSettings();
 				api.renderScore(result.score, [0]);
-				player.setClickMuted(!app.settings.metronome);
+				player.setClick(app.settings.metronome, app.settings.metronomeVolume);
 			} catch (e) {
 				say(`Can't draw the score: ${e instanceof Error ? e.message : e}`);
 			}
@@ -108,22 +119,23 @@
 	let lastKey = '';
 	$effect(() => {
 		void app.rev;
-		const key = `${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}`;
+		const key = `${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}`;
 		const xml = app.previewOn ? '' : editor().toXml();
 		if (xml !== lastXml || key !== lastKey) {
 			lastXml = xml;
 			lastKey = key;
 			render();
-		} else updateOverlays();
+		} else untrack(updateOverlays);
 	});
 
 	$effect(() => {
 		void rendered;
-		updateOverlays();
+		// Untracked: updateOverlays writes state it also reads, which would re-trigger this effect forever.
+		untrack(updateOverlays);
 	});
 
 	$effect(() => {
-		player.setClickMuted(!app.settings.metronome);
+		player.setClick(app.settings.metronome, app.settings.metronomeVolume);
 	});
 
 	function boundsOf(eventId: string): alphaTab.rendering.BeatBounds[] {
@@ -135,6 +147,23 @@
 			if (bb) out.push(...bb);
 		}
 		return out;
+	}
+
+	/** The box marking the cursor string in Tab, whether or not a note is there. */
+	function stringBox(staff: { y: number; h: number }, centre: number): Rect {
+		const ed = editor();
+		const gap = staff.h / (ed.tuning.strings.length - 1);
+		const w = Math.max(gap * 1.5, 16);
+		return { x: centre - w / 2, y: staff.y + (ed.string - 1.5) * gap, w, h: gap };
+	}
+
+	/** Playback starts at the selected note; from the top when the cursor is at the very end. */
+	function startTick(): number {
+		const ed = editor();
+		const ids = ed.selectedIds();
+		const beat = result?.eventToBeats.get(ids[0])?.[0];
+		const last = result?.layout.measures[result.layout.measures.length - 1].beats.at(-1);
+		return beat && (ids.length > 1 || last?.event.id !== ids[0]) ? beat.absolutePlaybackStart : 0;
 	}
 
 	function updateOverlays() {
@@ -178,17 +207,10 @@
 		if (ed.cursor.id) {
 			const bb = boundsOf(ed.cursor.id)[0];
 			if (bb) {
-				const bar = bb.barBounds.visualBounds;
-				cursorRect = { x: bb.visualBounds.x - 2, y: bar.y, w: bb.visualBounds.w + 4, h: bar.h };
-				// Tab: mark the note on the cursor string (alphaTab counts strings from the lowest).
-				if (view === 'tab') {
-					const count = ed.tuning.strings.length;
-					const nb = bb.notes?.find((n) => n.note.string === count + 1 - ed.string);
-					if (nb) {
-						const h = nb.noteHeadBounds;
-						stringRect = { x: h.x - 3, y: h.y - 2, w: h.w + 6, h: h.h + 4 };
-					}
-				}
+				// Full height of the bar, so notes above or below the staff stay inside the box.
+				const bar = bb.barBounds.masterBarBounds.visualBounds;
+				cursorRect = { x: bb.visualBounds.x - 4, y: bar.y, w: bb.visualBounds.w + 8, h: bar.h };
+				if (view === 'tab') stringRect = stringBox(bb.barBounds.visualBounds, bb.visualBounds.x + bb.visualBounds.w / 2);
 			}
 		} else {
 			const mb = lookup.findMasterBarByIndex(ed.cursor.measure);
@@ -196,8 +218,10 @@
 				const ml = result.layout.measures[ed.cursor.measure];
 				const lastBeat = ml?.beats[ml.beats.length - 1];
 				const lastBounds = lastBeat ? boundsOf(lastBeat.event.id).filter((b) => b.barBounds.masterBarBounds === mb).pop() : undefined;
-				const x = lastBounds ? lastBounds.visualBounds.x + lastBounds.visualBounds.w + 4 : mb.visualBounds.x + 24;
+				const x = lastBounds ? lastBounds.visualBounds.x + lastBounds.visualBounds.w + 4 : (mb.bars[0]?.beats[0]?.visualBounds.x ?? mb.visualBounds.x + 24) + 4;
 				cursorRect = { x, y: mb.visualBounds.y, w: 3, h: mb.visualBounds.h };
+				const staff = mb.bars[0]?.visualBounds;
+				if (view === 'tab' && staff) stringRect = stringBox(staff, x + 1);
 			}
 		}
 		// Grouping labels where the grouping changes; fill warnings.
@@ -224,56 +248,44 @@
 		fillMarks = marks;
 		// Keep the cursor in view.
 		if (cursorRect && scroller) {
-			const top = cursorRect.y;
-			const bottom = cursorRect.y + cursorRect.h;
+			const offset = host.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+			const top = cursorRect.y + offset;
+			const bottom = top + cursorRect.h;
 			if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight)
 				scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3), behavior: 'smooth' });
 		}
 	}
 
 	function onMouseDown(e: MouseEvent) {
-		if (e.button !== 0 || app.previewOn || !api || !result) return;
+		if (e.button !== 0 || app.previewOn || app.recording || !api || !result) return;
 		const lookup = api.renderer.boundsLookup;
 		if (!lookup) return;
 		const box = host.getBoundingClientRect();
 		const x = e.clientX - box.left;
 		const y = e.clientY - box.top;
 		const ed = editor();
-		// Which bar was clicked?
-		let bar: alphaTab.rendering.MasterBarBounds | null = null;
-		for (const sys of lookup.staffSystems)
-			for (const mb of sys.bars) {
-				const v = mb.visualBounds;
-				if (x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h) bar = mb;
-			}
-		const beat = lookup.getBeatAtPos(x, y);
-		if (bar) {
-			const ml = result.layout.measures[bar.index];
-			const own = ml?.beats.filter((b) => !b.carried) ?? [];
-			const last = own[own.length - 1];
-			const lastB = last ? boundsOf(last.event.id).filter((b) => b.barBounds.masterBarBounds === bar).pop() : undefined;
-			const pastEnd = !lastB || x > lastB.visualBounds.x + lastB.visualBounds.w + 6;
-			if (pastEnd && ml && ml.fill !== 'full' && !(ml.fill === 'overfull')) {
-				ed.placeAtEnd(bar.index, view);
-				return;
-			}
-		}
-		if (beat) {
-			const ref = result.beatToEvent.get(beat.id);
-			if (ref) ed.select(ref.eventId, e.shiftKey);
-		}
+		const t = clickTarget(lookup, result, x, y);
+		if (!t) return;
+		if (view === 'tab' && !e.shiftKey) ed.setString(stringAt(t.staffY, ed.tuning.strings.length));
+		if (t.kind === 'select') {
+			const str = ed.string;
+			ed.select(t.eventId, e.shiftKey);
+			if (view === 'tab' && !e.shiftKey) ed.setString(str); // the clicked string wins over the note's own
+		} else if (!e.shiftKey)
+			ed.placeAtEnd(t.measure, view, view === 'notate' ? pitchAt(t.staffY, ed.tuning.kind, ed.resolved()[t.measure].key) : undefined);
 	}
 
 	function openMeterFor(index: number) {
-		editor().selectEnd(index);
+		editor().goTo(index);
 		app.box = { kind: 'meter', initial: '' };
 	}
 </script>
 
-<div class="scroller" bind:this={scroller}>
+<div class="scroller" bind:this={scroller} inert={!active}>
+	<div class="sheet scroll-paper">
 	<div class="page">
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="at" bind:this={host} onmousedown={onMouseDown}></div>
+		<div class="at" class:playing={app.playing} bind:this={host} onmousedown={onMouseDown}></div>
 		<div class="overlay">
 			{#each selRects as r, i (i)}
 				<div class="sel" style:left="{r.x}px" style:top="{r.y}px" style:width="{r.w}px" style:height="{r.h}px"></div>
@@ -291,7 +303,7 @@
 				<div class="string" style:left="{stringRect.x}px" style:top="{stringRect.y}px" style:width="{stringRect.w}px" style:height="{stringRect.h}px"></div>
 			{/if}
 			{#each barLabels as l (l.index)}
-				<button class="group-label" style:left="{l.x}px" style:top="{l.y}px" onclick={() => openMeterFor(l.index)} title="Meter and grouping (Mod+T)">
+				<button class="group-label" style:left="{l.x}px" style:top="{l.y}px" onclick={() => openMeterFor(l.index)} title="Meter and grouping (T)">
 					{l.text}
 				</button>
 			{/each}
@@ -299,6 +311,10 @@
 				<span class="fill" class:over={f.over} style:left="{f.x}px" style:top="{f.y}px" title={f.over ? 'Overfull measure' : 'Underfull measure'}>{f.text}</span>
 			{/each}
 		</div>
+	</div>
+	{#if empty && !app.previewOn}
+		<p class="hint styled">{view === 'tab' ? 'Click a string to place a note, then type its fret' : 'Click the staff to place a note, or type A–G'}</p>
+	{/if}
 	</div>
 </div>
 
@@ -309,9 +325,19 @@
 		overflow: auto;
 		background: var(--bg);
 	}
+	.sheet {
+		margin: var(--space-s) var(--space-s-l);
+		padding: var(--space-m) var(--space-s-m);
+		min-height: calc(100% - 2 * var(--space-s));
+	}
 	.page {
 		position: relative;
-		padding: var(--space-s) var(--space-s-l);
+	}
+	.hint {
+		margin: 0;
+		text-align: center;
+		font-size: calc(var(--step-0) * var(--font-scale));
+		color: var(--text-mute);
 	}
 	.at {
 		position: relative;
@@ -319,7 +345,7 @@
 	}
 	.overlay {
 		position: absolute;
-		inset: var(--space-s) var(--space-s-l);
+		inset: 0;
 		pointer-events: none;
 	}
 	.sel {
@@ -334,7 +360,8 @@
 	}
 	.string {
 		position: absolute;
-		border: var(--line) solid var(--accent);
+		border: var(--line) solid var(--primary);
+		background: color-mix(in srgb, var(--primary) 30%, transparent);
 	}
 	.group-label {
 		position: absolute;
@@ -359,7 +386,10 @@
 	.fill.over {
 		color: var(--bad);
 	}
-	/* alphaTab's playback cursor */
+	/* alphaTab's playback cursor: only while playing, or it looks like a second edit cursor. */
+	.at:not(.playing) :global(.at-cursors) {
+		visibility: hidden;
+	}
 	:global(.at-cursor-bar) {
 		background: color-mix(in srgb, var(--primary) 15%, transparent);
 	}

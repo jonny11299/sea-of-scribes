@@ -91,6 +91,23 @@ export function midiToName(midi: number, key = 0): string {
 	return spellingToString(spell(midi, key));
 }
 
+/**
+ * Spelling override after moving a note from `from` to `to` (a half step): a note in the key takes
+ * its key spelling; otherwise the same letter, flattened going down or sharpened going up
+ * (B → Bb, not A#; C → C#, not Db). Returns undefined when the key spelling is already right.
+ */
+export function halfStepSpelling(from: number, to: number, key: number, override?: string): string | undefined {
+	if (Math.abs(to - from) !== 1) return undefined;
+	if (scalePitchClasses(key).includes(mod(to, 12))) return undefined;
+	const cur = spell(from, key, override);
+	const alter = cur.alter + (to - from);
+	if (Math.abs(alter) > 1) return undefined;
+	const wanted = { letter: cur.letter, alter };
+	const plain = spell(to, key);
+	if (plain.letter === wanted.letter && plain.alter === wanted.alter) return undefined;
+	return `${wanted.letter}${accidentalText(alter)}`;
+}
+
 /** Next scale tone above (dir 1) or below (dir -1). From a non-scale tone, the nearest scale tone that way. */
 export function scaleStep(midi: number, dir: 1 | -1, key = 0): number {
 	const pcs = new Set(scalePitchClasses(key));

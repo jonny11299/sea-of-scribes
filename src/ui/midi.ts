@@ -36,6 +36,7 @@ export async function initMidi(): Promise<MIDIAccess | null> {
 	if (!navigator.requestMIDIAccess) return null;
 	try {
 		access = await navigator.requestMIDIAccess({ sysex: false });
+		access.onstatechange = () => deviceListeners.forEach((l) => l());
 	} catch {
 		return null;
 	}
@@ -44,18 +45,21 @@ export async function initMidi(): Promise<MIDIAccess | null> {
 
 export function listInputs(): { id: string; name: string }[] {
 	if (!access) return [];
-	return [...access.inputs.values()].map((i) => ({ id: i.id, name: i.name ?? i.id }));
+	return [...access.inputs.values()].filter((i) => i.state !== 'disconnected').map((i) => ({ id: i.id, name: i.name ?? i.id }));
 }
 
-export function onDevicesChanged(fn: () => void) {
-	if (access) access.onstatechange = fn;
+const deviceListeners = new Set<() => void>();
+
+export function onDevicesChanged(fn: () => void): () => void {
+	deviceListeners.add(fn);
+	return () => deviceListeners.delete(fn);
 }
 
 export function selectInput(id: string | null): string | null {
 	if (input) input.onmidimessage = null;
 	input = null;
 	if (!access) return null;
-	const all = [...access.inputs.values()];
+	const all = [...access.inputs.values()].filter((i) => i.state !== 'disconnected');
 	input = (id ? all.find((i) => i.id === id) : undefined) ?? all.find((i) => /mustang|pro.?guitar|rock ?band/i.test(i.name ?? '')) ?? all[0] ?? null;
 	if (input) input.onmidimessage = handle;
 	return input?.id ?? null;

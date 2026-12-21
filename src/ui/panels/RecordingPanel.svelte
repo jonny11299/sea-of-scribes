@@ -58,6 +58,7 @@
 <style>
 	.panel {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2xs);
 	}
 	fieldset {
@@ -77,7 +78,11 @@
 		gap: var(--space-2xs);
 	}
 	.row input[type='number'] {
-		width: 7ch;
+		width: 8ch;
+		flex: none;
+	}
+	select {
+		min-width: 0;
 	}
 	p {
 		margin: 0;

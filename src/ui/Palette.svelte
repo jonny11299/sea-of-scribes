@@ -1,0 +1,130 @@
+<script lang="ts">
+	/** Editing toolbar for Notate and Tab: everything here also has a key, shown in each tooltip. */
+	import { app, editor, saveSettings, ZOOMS, isMac } from './state.svelte';
+	import { frac, type Fraction } from '../engine/fraction';
+	import { baseValue, isDotted } from '../engine/durations';
+
+	const mod = isMac ? '⌘' : 'Ctrl+';
+	// Bravura (SMuFL) code points; the font ships with alphaTab.
+	const VALUES: { d: number; glyph: string; name: string }[] = [
+		{ d: 1, glyph: '\uE1D2', name: 'Whole' },
+		{ d: 2, glyph: '\uE1D3', name: 'Half' },
+		{ d: 4, glyph: '\uE1D5', name: 'Quarter' },
+		{ d: 8, glyph: '\uE1D7', name: '8th' },
+		{ d: 16, glyph: '\uE1D9', name: '16th' },
+		{ d: 32, glyph: '\uE1DB', name: '32nd' }
+	];
+	let mode = $state<'shapes' | 'pitches'>('pitches');
+
+	const s = $derived.by(() => {
+		void app.rev;
+		const ed = editor();
+		const sel = ed.selectedLeaves();
+		const notes = sel.filter((e) => e.kind === 'note');
+		const dur: Fraction = ed.cursorEvent()?.dur ?? ed.entryDur;
+		return {
+			base: baseValue(dur).d,
+			dotted: isDotted(dur),
+			any: sel.length > 0,
+			note: notes.length > 0,
+			rest: sel.length > 0 && !notes.length,
+			tie: notes.length > 0 && notes.every((n) => n.tie),
+			accent: notes.length > 0 && notes.every((n) => n.accent),
+			range: sel.length > 1,
+			undo: ed.canUndo(),
+			redo: ed.canRedo()
+		};
+	});
+
+	function zoom(dir: 1 | -1) {
+		const i = ZOOMS.indexOf(app.settings.zoom);
+		app.settings.zoom = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 2 : i) + dir))];
+		saveSettings();
+	}
+	const ed = () => editor();
+	/** Keeps keyboard focus on the score when a toolbar button is clicked. */
+	const keepFocus = (e: MouseEvent) => {
+		if ((e.target as HTMLElement).closest('button')) e.preventDefault();
+	};
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="palette" role="toolbar" aria-label="Editing" tabindex="-1" onmousedown={keepFocus}>
+	<div class="group">
+		{#each VALUES as v (v.d)}
+			<button class="glyph" class:on={s.base === v.d} aria-label="{v.name} note" title="{v.name} (Shift+←/→ steps through values)" onclick={() => ed().setValue(frac(1, v.d))}>{v.glyph}</button>
+		{/each}
+		<button class="glyph" class:on={s.dotted} aria-label="Dotted" title="Dotted (.)" onclick={() => ed().toggleDot()}>{'\uE1E7'}</button>
+	</div>
+	<div class="group">
+		<button class="glyph" class:on={s.rest} disabled={!s.any} aria-label="Rest" title={s.rest ? 'Turn back into a note (N)' : 'Turn into a rest (R)'} onclick={() => (s.rest ? ed().toNote(app.tab === 'tab' ? 'tab' : 'notate') : ed().toRest())}>{'\uE4E5'}</button>
+		<button class:on={s.tie} disabled={!s.note} title="Tie to the next note (L)" onclick={() => ed().toggleTie()}>Tie</button>
+		<button class:on={s.accent} disabled={!s.note} title="Accent (V)" onclick={() => ed().toggleAccent()}>Accent</button>
+		<button disabled={!s.note} title="Hammer-on or pull-off from the note before (H)" onclick={() => ed().join('legato')}>H/P</button>
+		<button disabled={!s.note} title="Slide from the note before (S)" onclick={() => ed().join('slide')}>Slide</button>
+		<button disabled={!s.any} title="Tuplet (select notes, then type a number)" onclick={() => (app.box = { kind: 'tuplet', initial: '' })}>Tuplet</button>
+	</div>
+	<div class="group">
+		<button title="Key signature ({mod}K)" onclick={() => (app.box = { kind: 'key', initial: '' })}>Key</button>
+		<button title="Add a measure after this one ({mod}B)" onclick={() => ed().insertMeasure()}>+ Measure</button>
+		<button title="Delete the selected measures ({mod}Backspace)" onclick={() => ed().deleteMeasures()}>− Measure</button>
+	</div>
+	<div class="group" title="Transposes the selected range, or the whole score when one note or none is selected">
+		<span class="mute">Transpose {s.range ? 'selection' : 'all'}</span>
+		<button aria-label="Transpose down a half step" onclick={() => ed().transpose(-1, mode)}>−</button>
+		<button aria-label="Transpose up a half step" onclick={() => ed().transpose(1, mode)}>+</button>
+		<select bind:value={mode} aria-label="Transpose mode" onchange={(e) => e.currentTarget.blur()}>
+			<option value="pitches">re-finger</option>
+			<option value="shapes">keep shapes</option>
+		</select>
+	</div>
+	<div class="group end">
+		<button disabled={!s.undo} title="Undo ({mod}Z)" onclick={() => ed().undo()}>Undo</button>
+		<button disabled={!s.redo} title="Redo ({isMac ? '⇧⌘' : 'Ctrl+Shift+'}Z)" onclick={() => ed().redo()}>Redo</button>
+		<button aria-label="Zoom out" onclick={() => zoom(-1)}>−</button>
+		<span class="mute zoom">{Math.round(app.settings.zoom * 100)}%</span>
+		<button aria-label="Zoom in" onclick={() => zoom(1)}>+</button>
+		<button title="List of controls (F1)" onclick={() => (app.help = true)}>Keys</button>
+	</div>
+</div>
+
+<style>
+	.palette {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-3xs) var(--space-2xs-xs);
+		padding: var(--space-3xs) var(--space-s-l);
+		background: var(--surface);
+		border-bottom: var(--hair) solid var(--border);
+	}
+	.group {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3xs);
+	}
+	.end {
+		margin-left: auto;
+	}
+	button,
+	select {
+		border-width: var(--hair);
+		min-height: 2.2em;
+		white-space: nowrap;
+		padding-inline: 0.5em;
+	}
+	.glyph {
+		font-family: 'Bravura Toolbar';
+		font-size: calc(var(--step-0) * var(--font-scale));
+		line-height: 1;
+		width: 1.6em;
+		min-height: 0;
+		height: calc(var(--step--2) * var(--font-scale) * 2.2);
+		padding: 0.25em 0 0;
+		overflow: hidden;
+	}
+	.zoom {
+		min-width: 4ch;
+		text-align: center;
+	}
+</style>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { renderTake, groupHits, buildWindows, DEFAULT_RENDER, type RenderOptions } from '../src/engine/quantize';
+import { renderTake, groupHits, buildWindows, tupletSpans, DEFAULT_RENDER, type RenderOptions } from '../src/engine/quantize';
 import { readTake, writeTake, type Take, type TakeNote } from '../src/engine/take';
 import { mapVelocity, isAccent, DEFAULT_VELOCITY } from '../src/engine/velocity';
 import { toString, frac } from '../src/engine/fraction';
@@ -105,6 +105,30 @@ describe('render', () => {
 		const l = layoutTrack({ name: '', tuning: 'standard', measures: r.measures.map((events, i) => ({ id: `m${i}`, events, time: meters[0].time })) });
 		expect(l.measures[0].fill).toBe('full');
 		expect(l.measures[0].beats).toHaveLength(23);
+	});
+
+	it('snaps to tuplets already written in the target measures', () => {
+		const ed = new Editor(emptyScore());
+		ed.entryDur = frac(1, 4);
+		ed.letter('E');
+		ed.entryDur = frac(1, 8);
+		for (let i = 0; i < 5; i++) ed.letter('E');
+		ed.select(ed.track.measures[0].events[1].id);
+		for (let i = 0; i < 4; i++) ed.extend(1);
+		ed.tuplet('5');
+		const tuplets = tupletSpans(ed.track, ed.layout(), 0);
+		expect(tuplets.map((t) => [toString(t.at), toString(t.len), t.n, t.m])).toEqual([['1/4', '1/2', 5, 4]]);
+		// A quarter, a quintuplet over two beats with a late hand, a quarter.
+		const t = take([mk(0, 1), ...[0, 1, 2, 3, 4].map((i) => mk(1 + i * 0.4 + 0.03, 0.35)), mk(3, 1)]);
+		const r = renderTake(t, FOUR, opts({ tuplets, legato: true }));
+		expect(shape(r.measures[0])).toEqual(['n1/4', '5:4[n1/8 n1/8 n1/8 n1/8 n1/8]', 'n1/4']);
+	});
+
+	it('leaves out notes played in the count-in but keeps an early first note', () => {
+		const t = take([mk(-2, 0.5), mk(-0.06, 1), mk(1, 1)]);
+		const r = renderTake(t, FOUR, opts());
+		expect(shape(r.measures[0])).toEqual(['n1/4', 'n1/4', 'r1/2']);
+		expect(r.warnings[0]).toMatch(/1 notes? played in the count-in/);
 	});
 
 	it('commit and re-render through the editor', () => {

@@ -3,7 +3,7 @@
 	import { valueName } from '../engine/durations';
 	import { fillReport } from '../engine/layout';
 	import { pitchOf } from '../engine/fingering';
-	import { midiToName } from '../engine/pitch';
+	import { spell, spellingToString } from '../engine/pitch';
 	import * as actions from './actions';
 
 	const info = $derived.by(() => {
@@ -16,8 +16,9 @@
 		let what = 'end of measure';
 		if (cur?.kind === 'rest') what = `${valueName(cur.dur)} rest`;
 		if (cur?.kind === 'note')
-			what = `${valueName(cur.dur)} ${cur.pitches.map((p) => `${midiToName(pitchOf(ed.tuning, p), key)} (${p.str}/${p.fret})`).join(' ')}${cur.take ? ' · from take' : ''}`;
-		const fills = fillReport(ed.layout()).filter((f) => !(f.index === ed.track.measures.length - 1 && ed.layout().measures[f.index].beats.length === 0));
+			what = `${valueName(cur.dur)} ${cur.pitches.map((p) => `${spellingToString(spell(pitchOf(ed.tuning, p), key, p.spell))} (${p.str}/${p.fret})`).join(' ')}${cur.take ? ' · from take' : ''}`;
+		// The last measure is still being written, so it isn't reported as unfilled.
+		const fills = fillReport(ed.layout()).filter((f) => !(f.index === ed.track.measures.length - 1 && f.fill === 'underfull'));
 		return {
 			where: `m${m + 1}`,
 			what,

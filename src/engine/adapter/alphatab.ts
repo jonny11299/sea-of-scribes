@@ -10,12 +10,22 @@ import * as alphaTab from '@coderline/alphatab';
 import { toNumber, frac, div, type Fraction } from '../fraction';
 import { baseValue, isDotted } from '../durations';
 import type { Score as OurScore, NoteEvent, Pitch } from '../model';
-import { trackTuning } from '../model';
+import { trackTuning, measure, chord } from '../model';
 import { layoutTrack, type LayoutBeat, type TrackLayout } from '../layout';
 import { openStrings } from '../tunings';
 import { clickPattern } from '../click';
+import { parseSpell } from '../pitch';
 
 const m = alphaTab.model;
+
+/** A `spell` override's accidental → alphaTab's spelling hint. */
+const ACCIDENTAL_MODE: Record<number, alphaTab.model.NoteAccidentalMode> = {
+	[-2]: m.NoteAccidentalMode.ForceDoubleFlat,
+	[-1]: m.NoteAccidentalMode.ForceFlat,
+	0: m.NoteAccidentalMode.ForceNatural,
+	1: m.NoteAccidentalMode.ForceSharp,
+	2: m.NoteAccidentalMode.ForceDoubleSharp
+};
 
 export type StaffView = 'notate' | 'tab' | 'both';
 
@@ -163,6 +173,7 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 					const n = new m.Note();
 					n.string = strings + 1 - p.str;
 					n.fret = p.fret;
+					if (p.spell) n.accidentalMode = ACCIDENTAL_MODE[parseSpell(p.spell).alter] ?? m.NoteAccidentalMode.Default;
 					if (lb.tieFromPrev) n.isTieDestination = true;
 					else if (startsEvent && prevEvent?.tie && samePitch(prevEvent.pitches, p, open))
 						n.isTieDestination = true;
@@ -193,6 +204,14 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 
 	s.finish(settingsFor());
 	return { score: s, layout, beatToEvent, eventToBeats, warnings };
+}
+
+/** A one-beat score holding just these pitches, for sounding a note as it is placed or moved. */
+export function soundBeat(score: OurScore, pitches: Pitch[]): alphaTab.model.Beat {
+	const track = score.tracks[0];
+	const one = measure([chord(frac(1, 4), pitches)], { time: { num: 4, den: 4 }, group: [1, 1, 1, 1], bpm: 120, key: 0 });
+	const r = toAlphaTab({ ...score, tracks: [{ ...track, measures: [one] }] }, { view: 'notate' });
+	return r.score.tracks[0].staves[0].bars[0].voices[0].beats[0];
 }
 
 function samePitch(prev: Pitch[], p: Pitch, open: number[]): boolean {

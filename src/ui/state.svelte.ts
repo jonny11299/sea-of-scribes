@@ -2,8 +2,9 @@
  * App-wide UI state. The score itself lives in the engine's Editor (plain TypeScript); the UI re-reads it
  * whenever `app.rev` changes.
  */
+import { untrack } from 'svelte';
 import { Editor } from '../engine/editor';
-import { emptyScore, type Score } from '../engine/model';
+import { emptyScore, type Score, type Pitch } from '../engine/model';
 import type { Take } from '../engine/take';
 import type { GridId } from '../engine/quantize';
 import { DEFAULT_VELOCITY, type VelocitySettings } from '../engine/velocity';
@@ -15,6 +16,8 @@ export type Box = { kind: 'meter' | 'tuplet' | 'key' | 'bpm'; initial: string } 
 
 export interface Settings {
 	theme: Theme;
+	/** Notation size. */
+	zoom: number;
 	groupSize: number;
 	maxFret: number;
 	midiInputId: string | null;
@@ -34,10 +37,15 @@ export interface Settings {
 	velocity: VelocitySettings;
 	customTunings: TuningDef[];
 	showAdditiveTime: boolean;
+	/** Sound notes as they are placed or moved. */
+	soundOnEdit: boolean;
 }
+
+export const ZOOMS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export const DEFAULT_SETTINGS: Settings = {
 	theme: 'dark',
+	zoom: 1.25,
 	groupSize: 8,
 	maxFret: 24,
 	midiInputId: null,
@@ -54,7 +62,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	legatoWindowMs: 400,
 	velocity: DEFAULT_VELOCITY,
 	customTunings: [],
-	showAdditiveTime: false
+	showAdditiveTime: false,
+	soundOnEdit: true
 };
 
 const KEY = 'sos.settings.v1';
@@ -79,6 +88,7 @@ export const app = $state({
 	playerReady: false,
 	recording: false as false | 'count-in' | 'recording',
 	box: null as Box,
+	help: false,
 	/** Render panel: the take being rendered, and whether it replaces an earlier render. */
 	render: null as { take: Take; replaceTake?: string; start: number } | null,
 	/** Bumped whenever the render preview changes (the preview score itself is kept un-proxied). */
@@ -94,6 +104,9 @@ export const takes = new Map<string, { take: Take; saved: boolean }>();
 
 let current = new Editor(emptyScore());
 let unsubscribe = current.onChange(() => app.rev++);
+/** Set by the player; editors call it to sound placed and moved notes. */
+export const sound: { fn: (pitches: Pitch[]) => void } = { fn: () => {} };
+current.onSound = (p) => sound.fn(p);
 
 export function editor(): Editor {
 	return current;
@@ -105,6 +118,7 @@ export function setEditor(ed: Editor) {
 	current.settings.groupSize = app.settings.groupSize;
 	current.settings.maxFret = app.settings.maxFret;
 	unsubscribe = current.onChange(() => app.rev++);
+	current.onSound = (p) => sound.fn(p);
 	app.rev++;
 }
 
@@ -122,7 +136,8 @@ let previewScore: Score | null = null;
 export function setPreview(score: Score | null) {
 	previewScore = score;
 	app.previewOn = !!score;
-	app.previewRev++;
+	// Untracked: the render panel calls this from an effect, which must not depend on what it bumps.
+	untrack(() => app.previewRev++);
 }
 
 export function preview(): Score | null {

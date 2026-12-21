@@ -8,7 +8,8 @@
  */
 import { type Fraction, frac, add, sub, mul, div, toNumber, lt, gt, lte, eq, ZERO, max as fmax } from './fraction';
 import type { NoteEvent, Pitch, ScoreEvent, TimeSig, Tech, TupletEvent } from './model';
-import { newId } from './model';
+import { newId, type Track } from './model';
+import type { TrackLayout } from './layout';
 import type { Take } from './take';
 import { type VelocitySettings, DEFAULT_VELOCITY, isAccent } from './velocity';
 import { defaultM } from './tuplets';
@@ -43,12 +44,36 @@ export interface MeterSpec {
 	group: number[];
 }
 
+/** A written tuplet, placed from the start of the render (whole notes, real time). */
+export interface TupletSpan {
+	at: Fraction;
+	len: Fraction;
+	n: number;
+	m: number;
+}
+
+/** The outermost tuplets of a layout from a measure on, for `RenderOptions.tuplets`. */
+export function tupletSpans(track: Track, layout: TrackLayout, start: number): TupletSpan[] {
+	const out: TupletSpan[] = [];
+	const origin = layout.measureStarts[start];
+	if (!origin) return out;
+	for (const m of track.measures.slice(start))
+		for (const e of m.events) {
+			if (e.kind !== 'tuplet') continue;
+			const p = layout.positions.get(e.id)!;
+			out.push({ at: sub(add(layout.measureStarts[p.measureIndex], p.start), origin), len: p.length, n: e.n, m: e.m });
+		}
+	return out;
+}
+
 export interface RenderOptions {
 	grids: GridId[];
 	/** Extend each note to the next one instead of keeping the played note-off. */
 	legato: boolean;
 	chordWindowMs: number;
 	velocity: VelocitySettings;
+	/** Tuplets already written in the target measures; notes played there snap to them. */
+	tuplets?: TupletSpan[];
 	/** Weight of the simplicity bias. */
 	bias?: number;
 }
@@ -79,6 +104,8 @@ export interface Window {
 	full: boolean; // a full quarter
 	grid: GridDef;
 	k: number; // slots in the window
+	/** Set when the window is a tuplet that was already written. */
+	written?: TupletSpan;
 }
 
 export interface RenderResult {
@@ -145,10 +172,37 @@ export function buildWindows(meters: MeterSpec[]): { windows: Omit<Window, 'grid
 	return { windows, measureStarts };
 }
 
+/** Cuts the written tuplets out of the windows and gives each its own. */
+function withWritten(windows: RawWindow[], spans: TupletSpan[]): RawWindow[] {
+	let out = windows;
+	for (const s of spans) {
+		const end = add(s.at, s.len);
+		const next: RawWindow[] = [];
+		let placed = false;
+		for (const w of out) {
+			const wEnd = add(w.start, w.len);
+			if (lte(wEnd, s.at) || lte(end, w.start)) {
+				next.push(w);
+				continue;
+			}
+			if (lt(w.start, s.at)) next.push({ ...w, len: sub(s.at, w.start), full: false });
+			if (!placed) next.push({ measure: w.measure, start: s.at, len: s.len, full: false, written: s });
+			placed = true;
+			if (lt(end, wEnd)) next.push({ ...w, start: end, len: sub(wEnd, end), full: false });
+		}
+		out = next;
+	}
+	return out;
+}
+
+type RawWindow = Omit<Window, 'grid' | 'k'>;
+
 /** Straight grid step (whole notes) for a grid. */
 const stepOf = (g: GridDef) => frac(1, 4 * g.perQuarter);
 
 function allowedGrids(w: Omit<Window, 'grid' | 'k'>, grids: GridDef[], fallback: GridDef): { grid: GridDef; k: number }[] {
+	// A written tuplet offers its own units, or halves of them for faster playing.
+	if (w.written) return [1, 2].map((x) => ({ grid: { ...fallback, rank: x }, k: w.written!.n * x }));
 	const out: { grid: GridDef; k: number }[] = [];
 	for (const g of grids) {
 		if (w.full) out.push({ grid: g, k: g.perQuarter });
@@ -177,7 +231,10 @@ export function renderTake(take: Take, meters: MeterSpec[], opts: RenderOptions,
 		: gridById(meters[0] && meters[0].time.den >= 16 ? '1/16' : '1/8');
 	const bias = opts.bias ?? 0.004;
 
-	const hits = groupHits(take, opts.chordWindowMs);
+	// Notes from the count-in stay in the take but aren't rendered. A slightly early first note is.
+	const played = take.notes.filter((n) => n.beat >= -0.5);
+	if (played.length < take.notes.length) warnings.push(`${take.notes.length - played.length} notes played in the count-in left out`);
+	const hits = groupHits({ ...take, notes: played }, opts.chordWindowMs);
 	const lastOff = hits.reduce((m, h) => Math.max(m, h.off, h.pos), 0);
 
 	// Enough measures to hold the take.
@@ -188,7 +245,8 @@ export function renderTake(take: Take, meters: MeterSpec[], opts: RenderOptions,
 		ms.push(ms[ms.length - 1]);
 		total += ms[ms.length - 1].time.num / ms[ms.length - 1].time.den;
 	}
-	const { windows: raw, measureStarts } = buildWindows(ms);
+	const { windows: plain, measureStarts } = buildWindows(ms);
+	const raw = withWritten(plain, opts.tuplets ?? []);
 
 	// Assign each hit to the window containing it.
 	const byWindow: Hit[][] = raw.map(() => []);
@@ -321,7 +379,8 @@ function buildEvents(
 			kind: 'note',
 			id: newId(),
 			dur,
-			pitches: h.pitches.map((p) => (first ? { ...p } : { str: p.str, fret: p.fret })),
+			// By string, as everywhere else, rather than in the order the strum hit them.
+			pitches: h.pitches.map((p) => (first ? { ...p } : { str: p.str, fret: p.fret })).sort((x, y) => x.str - y.str),
 			take: takeIdAttr,
 			vel: h.vel
 		};
@@ -331,7 +390,7 @@ function buildEvents(
 
 	windows.forEach((w) => {
 		const pieces = piecesFor(w, hits);
-		const useTuplet = !isStraight(w.grid) && !fitsStraight(pieces, w, straightStep);
+		const useTuplet = w.written ? pieces.some((p) => p.hit) : !isStraight(w.grid) && !fitsStraight(pieces, w, straightStep);
 		const target = out[w.measure];
 		if (!useTuplet) {
 			for (const p of pieces) {
@@ -360,10 +419,10 @@ function buildEvents(
 			return;
 		}
 		// Tuplet window: n = slots, written in units so that n units take a quarter.
-		const n = w.k;
-		const m = defaultM(n);
-		const unit = frac(1, 4 * m);
-		const step = div(w.len, frac(n));
+		const n = w.written?.n ?? w.k;
+		const m = w.written?.m ?? defaultM(n);
+		const unit = w.written ? div(mul(w.len, frac(n, m)), frac(w.k)) : frac(1, 4 * m);
+		const step = div(w.len, frac(w.k));
 		const t: TupletEvent = { kind: 'tuplet', id: newId(), n, m, events: [] };
 		for (const p of pieces) {
 			const slots = div(sub(p.b, p.a), step);

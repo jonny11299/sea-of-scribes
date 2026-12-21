@@ -67,6 +67,12 @@
 	--font-ui: 'SF Mono', 'Geist Mono', 'Roboto Mono Variable', ui-monospace, monospace;
 	--font-scale: 1;
 
+	/* Scroll: the sheet the score sits on, its aged edges, the rollers, and headings. */
+	--sheet: #fffdf6;
+	--sheet-edge: #d9cba6;
+	--rod: #8a6a3c;
+	--heading: #5a3b12;
+
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
 	--hair: 1px;
@@ -81,6 +87,10 @@
 	--text: #ffffff;
 	--text-mute: #ffffffaa;
 	--a: #00dddd;
+	--sheet: #0f0c08;
+	--sheet-edge: #2c2213;
+	--rod: #7a6231;
+	--heading: #f4e99f;
 	--a-visited: #dd00dd;
 
 	--font-scale: 1.1;
@@ -99,6 +109,10 @@
 	--text: #362e23;
 	--text-mute: #362e23aa;
 	--a: #4f9200;
+	--sheet: #f3e6bf;
+	--sheet-edge: #c9a566;
+	--rod: #814718;
+	--heading: #7a2e1c;
 	--a-visited: #386399;
 
 	--font-display: 'MedievalSharp', serif;
@@ -137,6 +151,42 @@ h6,
 	margin: 0;
 }
 
+h1,
+h2,
+h3 {
+	color: var(--heading);
+}
+
+/* A ruled flourish under section headings. Text glyphs and gradients only: nothing that costs a repaint. */
+h2 {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+h2::after {
+	content: '❦';
+	flex: 1;
+	text-align: right;
+	font-size: 0.7em;
+	background: linear-gradient(var(--border), var(--border)) left center / calc(100% - 1.6em) var(--hair) no-repeat;
+}
+
+/* Parchment: a flat sheet with darker edges and a wooden roller along the top and bottom. */
+.scroll-paper {
+	--roller: linear-gradient(
+		color-mix(in srgb, var(--rod) 60%, black),
+		color-mix(in srgb, var(--rod) 70%, white) 35%,
+		var(--rod) 60%,
+		color-mix(in srgb, var(--rod) 45%, black)
+	);
+	background:
+		var(--roller) top / 100% var(--space-3xs) no-repeat,
+		var(--roller) bottom / 100% var(--space-3xs) no-repeat,
+		linear-gradient(90deg, var(--sheet-edge), transparent var(--space-m), transparent calc(100% - var(--space-m)), var(--sheet-edge)),
+		var(--sheet);
+	box-shadow: 0 var(--hair) var(--space-3xs) rgb(0 0 0 / 0.35);
+}
+
 h1 {
 	font-size: calc(var(--step-2) * var(--font-scale));
 }
@@ -163,6 +213,12 @@ input {
 	border: var(--line) solid var(--border);
 	border-radius: var(--border-radius);
 	padding: var(--space-3xs) var(--space-2xs);
+}
+
+/* Long options must not push a row wider than its panel. */
+select {
+	min-width: 0;
+	max-width: 100%;
 }
 
 button:hover,

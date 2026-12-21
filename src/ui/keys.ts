@@ -19,11 +19,20 @@ function isTyping(target: EventTarget | null): boolean {
 	const el = target as HTMLElement | null;
 	if (!el) return false;
 	const tag = el.tagName;
+	// A focused checkbox or button must not swallow the score's keys.
+	if (tag === 'INPUT' && ['checkbox', 'radio', 'button'].includes((el as HTMLInputElement).type)) return false;
 	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
 /** Menu-driven actions (Electron menus forward them; in a browser they arrive as keys). */
 export function menuAction(action: string) {
+	// In a text field these act on the text. Electron's menu takes the shortcut, so it has to be done by hand.
+	const textActions: Record<string, string> = { undo: 'undo', redo: 'redo', copy: 'copy', cut: 'cut', paste: 'paste', 'select-all': 'selectAll' };
+	if (textActions[action] && isTyping(document.activeElement)) {
+		document.execCommand(textActions[action]);
+		return;
+	}
+	if (textActions[action] && (app.recording || app.render || app.box || app.help || (app.tab !== 'notate' && app.tab !== 'tab'))) return;
 	const ed = editor();
 	switch (action) {
 		case 'undo':
@@ -37,6 +46,8 @@ export function menuAction(action: string) {
 			return ed.deleteSelection();
 		case 'paste':
 			return ed.paste();
+		case 'select-all':
+			return ed.selectAll();
 		case 'save':
 			return actions.saveProject();
 		case 'save-as':
@@ -51,6 +62,13 @@ export function menuAction(action: string) {
 }
 
 export function handleKey(e: KeyboardEvent) {
+	if (app.help || e.code === 'F1') {
+		if (e.code === 'F1') app.help = !app.help;
+		else if (e.code === 'Escape') app.help = false;
+		else return;
+		e.preventDefault();
+		return;
+	}
 	if (app.tab !== 'notate' && app.tab !== 'tab') {
 		if (e.code === 'Space' && !isTyping(e.target)) {
 			e.preventDefault();
@@ -59,6 +77,14 @@ export function handleKey(e: KeyboardEvent) {
 		return;
 	}
 	if (isTyping(e.target) || app.box) return;
+	// While recording or previewing a take the score on screen isn't the one the keys would edit.
+	if (app.recording || app.render) {
+		if (e.code === 'Space') {
+			e.preventDefault();
+			actions.togglePlay();
+		}
+		return;
+	}
 	const ed = editor();
 	const mod = isMac ? e.metaKey : e.ctrlKey;
 	const view = app.tab;
@@ -66,10 +92,11 @@ export function handleKey(e: KeyboardEvent) {
 	const handled = () => e.preventDefault();
 
 	// Mod shortcuts. In Electron the menu delivers undo/redo/copy/paste/save, so skip those keys here.
+	// The menu has no Ctrl+Y (an item gets one shortcut), so redo on Y is always handled here.
 	if (mod) {
-		const menuKeys: Record<string, string> = { KeyZ: e.shiftKey ? 'redo' : 'undo', KeyY: 'redo', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyS: e.shiftKey ? 'save-as' : 'save', KeyO: 'open', KeyN: 'new', KeyE: 'export-gp' };
+		const menuKeys: Record<string, string> = { KeyZ: e.shiftKey ? 'redo' : 'undo', KeyY: 'redo', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyS: e.shiftKey ? 'save-as' : 'save', KeyO: 'open', KeyN: 'new', KeyE: 'export-gp', KeyA: 'select-all' };
 		if (menuKeys[code]) {
-			if (!inElectron) {
+			if (!inElectron || code === 'KeyY') {
 				handled();
 				menuAction(menuKeys[code]);
 			}
@@ -83,6 +110,23 @@ export function handleKey(e: KeyboardEvent) {
 		if (code === 'KeyK') {
 			handled();
 			app.box = { kind: 'key', initial: '' };
+			return;
+		}
+		if (code === 'KeyB') {
+			handled();
+			ed.insertMeasure();
+			return;
+		}
+		if (code === 'Backspace' || code === 'Delete') {
+			handled();
+			ed.deleteMeasures();
+			return;
+		}
+		if (code === 'ArrowLeft' || code === 'ArrowRight') {
+			handled();
+			const dir = code === 'ArrowRight' ? 1 : -1;
+			if (e.shiftKey) ed.extend(dir);
+			else ed.jumpMeasure(dir);
 			return;
 		}
 		if (view === 'notate' && (code === 'ArrowUp' || code === 'ArrowDown')) {
@@ -122,7 +166,7 @@ export function handleKey(e: KeyboardEvent) {
 		case 'ArrowRight':
 			handled();
 			if (e.shiftKey) ed.changeValue('longer');
-			else ed.right();
+			else ed.right(view);
 			fretBuffer = null;
 			return;
 		case 'Equal':
@@ -146,11 +190,31 @@ export function handleKey(e: KeyboardEvent) {
 			return;
 		case 'KeyT':
 			handled();
-			ed.toggleTie();
+			app.box = { kind: 'meter', initial: '' };
+			return;
+		case 'KeyV':
+			handled();
+			ed.toggleAccent();
+			return;
+		case 'KeyH':
+			handled();
+			ed.join('legato');
+			return;
+		case 'KeyS':
+			handled();
+			ed.join('slide');
 			return;
 		case 'KeyR':
 			handled();
 			ed.toRest();
+			return;
+		case 'KeyN':
+			handled();
+			ed.toNote(view);
+			return;
+		case 'KeyL':
+			handled();
+			ed.toggleTie();
 			return;
 		case 'Delete':
 		case 'Backspace':
@@ -170,6 +234,13 @@ export function handleKey(e: KeyboardEvent) {
 			handled();
 			ed.clearRange();
 			return;
+	}
+
+	// Shift+B: tempo box. Plain B is the note B.
+	if (code === 'KeyB' && e.shiftKey) {
+		handled();
+		app.box = { kind: 'bpm', initial: '' };
+		return;
 	}
 
 	if (view === 'notate' && /^Key[A-G]$/.test(code) && !e.shiftKey) {

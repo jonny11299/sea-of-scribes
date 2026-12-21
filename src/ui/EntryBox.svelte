@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { app, editor } from './state.svelte';
 	import { parseMeterEntry, groupingToString, timeToString } from '../engine/meter';
 	import { parseTupletEntry } from '../engine/tuplets';
@@ -24,9 +25,10 @@
 	}[kind];
 	const placeholder = { meter: `${timeToString(r.time)}`, tuplet: '3', key: keyToString(r.key), bpm: String(r.bpm) }[kind];
 
-	$effect(() => {
-		input?.focus();
-		input?.setSelectionRange(text.length, text.length);
+	// Once on open; as an effect it would jump the caret to the end on every keystroke.
+	onMount(() => {
+		input.focus();
+		input.setSelectionRange(text.length, text.length);
 	});
 
 	function validate(v: string): string {
@@ -85,7 +87,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={close}>
-	<div class="box" role="dialog" tabindex="-1" aria-label={title} onclick={(e) => e.stopPropagation()}>
+	<div class="box scroll-paper" role="dialog" tabindex="-1" aria-label={title} onclick={(e) => e.stopPropagation()}>
 		<h3>{title}</h3>
 		<input bind:this={input} bind:value={text} {placeholder} onkeydown={onKey} class:invalid={!!error} spellcheck="false" />
 		<p class="mute">{hint}</p>
@@ -109,9 +111,7 @@
 		z-index: 10;
 	}
 	.box {
-		background: var(--surface);
-		border: var(--line) solid var(--primary);
-		padding: var(--space-s);
+		padding: var(--space-s) var(--space-m);
 		display: grid;
 		gap: var(--space-2xs);
 		width: min(90vw, 32em);
