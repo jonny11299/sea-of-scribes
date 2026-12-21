@@ -114,14 +114,23 @@ try {
 		await button('Settings');
 		await button('Papyrus');
 		await button('Notate');
-		for (const p of ['Recording', 'Velocity', 'Tuning']) await button(p);
+		const fits = () => page.evaluate(() => { const p = document.querySelector('.panels'); return p.scrollWidth - p.clientWidth; });
+		const headings = () => page.locator('.panels h2').allInnerTexts();
+		// Recording holds the recording and velocity settings; one side tab at a time.
+		await button('Recording');
+		assert.deepEqual(await headings(), ['Recording', 'Velocity']);
+		assert.equal(await fits(), 0);
+		await button('Tuning');
+		assert.deepEqual(await headings(), ['Tuning']);
+		assert.equal(await page.locator('.toggles [aria-pressed=true]').count(), 1);
+		assert.equal(await page.locator('.toggles button', { hasText: 'Velocity' }).count(), 0);
 		assert.ok((await page.locator('.at.alphaTab svg').count()) > 0);
-		const over = await page.evaluate(() => { const p = document.querySelector('.panels'); return p.scrollWidth - p.clientWidth; });
-		assert.equal(over, 0);
+		assert.equal(await fits(), 0);
 		await page.locator('button.pick', { hasText: 'Drop D' }).first().click();
 		await settle();
 		assert.match((await state()).tuning, /Drop D/i);
-		for (const p of ['Recording', 'Velocity', 'Tuning']) await button(p);
+		await button('Tuning');
+		assert.equal(await page.locator('.panels').count(), 0, 'clicking the open tab closes it');
 	});
 	await check('Notate: a click places the pitch at that height', async () => {
 		await button('+ Measure');

@@ -19,9 +19,9 @@
 	import { fingerChord } from './engine/fingering';
 	import type { Pitch } from './engine/model';
 
+	// Side tabs: one open at a time. Recording holds the recording and velocity settings.
 	const panelList = [
 		{ id: 'recording', label: 'Recording' },
-		{ id: 'velocity', label: 'Velocity' },
 		{ id: 'tuning', label: 'Tuning' }
 	] as const;
 
@@ -31,7 +31,7 @@
 	$effect.pre(() => {
 		if (app.tab === 'notate' || app.tab === 'tab') lastView = app.tab;
 	});
-	const anyPanel = $derived(app.render || app.panels.recording || app.panels.velocity || app.panels.tuning);
+	const anyPanel = $derived(!!app.render || app.panel !== null);
 
 	onMount(() => {
 		saveSettings(); // applies theme and editor settings
@@ -103,8 +103,8 @@
 					{#each panelList as p (p.id)}
 						<button
 							class="styled"
-							aria-pressed={app.panels[p.id]}
-							onclick={() => (app.panels[p.id] = !app.panels[p.id])}
+							aria-pressed={app.panel === p.id}
+							onclick={() => (app.panel = app.panel === p.id ? null : p.id)}
 						>
 							{p.label}
 						</button>
@@ -117,9 +117,12 @@
 								<RenderPanel />
 							{/key}
 						{/if}
-						{#if app.panels.recording}<RecordingPanel />{/if}
-						{#if app.panels.velocity}<VelocityPanel />{/if}
-						{#if app.panels.tuning}<TuningPanel />{/if}
+						{#if app.panel === 'recording'}
+							<RecordingPanel />
+							<VelocityPanel />
+						{:else if app.panel === 'tuning'}
+							<TuningPanel />
+						{/if}
 					</div>
 				{/if}
 			</aside>

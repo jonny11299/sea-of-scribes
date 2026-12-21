@@ -80,7 +80,8 @@ function loadSettings(): Settings {
 
 export const app = $state({
 	tab: 'notate' as WindowTab,
-	panels: { recording: false, velocity: false, tuning: false },
+	/** The open side tab, if any. */
+	panel: null as 'recording' | 'tuning' | null,
 	settings: loadSettings(),
 	rev: 0,
 	project: { dir: null as string | null, name: 'Untitled' },
