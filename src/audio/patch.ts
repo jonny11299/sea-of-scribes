@@ -1,0 +1,345 @@
+/**
+ * The Synth Engine's settings ("patch"): a waveform synth and a three-slot sampler, each with a filter, a
+ * filter envelope and an amp envelope. Plain data (no Web Audio here), so it can be saved, cloned and tested.
+ *
+ * Envelope linking: the two amp envelopes are linked by default, and so are the two filter envelopes. While
+ * linked, an edit to one is copied to the other. Linking again copies the envelope being linked from onto the
+ * other synth's ("snaps" it).
+ */
+
+export type Wave = 'sine' | 'triangle' | 'sawtooth' | 'square';
+export type FilterType = 'lowpass' | 'highpass' | 'bandpass';
+export type SynthId = 'wave' | 'sampler';
+export type EnvKind = 'amp' | 'filter';
+
+/** Times in ms, sustain 0–1. */
+export interface Env {
+	a: number;
+	d: number;
+	s: number;
+	r: number;
+}
+
+export interface Filter {
+	on: boolean;
+	type: FilterType;
+	/** Hz. */
+	cutoff: number;
+	/** 0–1. */
+	res: number;
+	/** How far the filter envelope moves the cutoff: −1…1, where 1 = up ENV_OCTAVES octaves. */
+	amount: number;
+	env: Env;
+}
+
+export interface WaveSynth {
+	on: boolean;
+	level: number;
+	wave: Wave;
+	octave: number;
+	/** Cents. */
+	fine: number;
+	/** Most notes at once in poly mode, 1–16. */
+	voices: number;
+	mono: boolean;
+	/** Mono: a note played while another is held changes pitch without restarting the envelopes. */
+	legato: boolean;
+	/** Glide (portamento) time in ms; at the knob's minimum it is off. */
+	glide: number;
+	filter: Filter;
+	amp: Env;
+}
+
+export interface SampleSlot {
+	/** Where the sample comes from: 'builtin:piano', 'user:<slot>' (kept in IndexedDB), or null when empty. */
+	src: string | null;
+	name: string;
+	level: number;
+	/** MIDI note the sample sounds at unshifted. */
+	root: number;
+	/** Semitones. */
+	tune: number;
+	/** Play the file's sustain loop while the note is held. */
+	loop: boolean;
+}
+
+export interface Sampler {
+	on: boolean;
+	level: number;
+	slots: SampleSlot[];
+	filter: Filter;
+	amp: Env;
+}
+
+export interface Patch {
+	/** The preset last loaded; `edited` once anything changes. */
+	preset: string;
+	edited: boolean;
+	/** 'synth' plays the score through this engine; 'gm' through alphaTab's General MIDI sound font. */
+	engine: 'synth' | 'gm';
+	master: number;
+	wave: WaveSynth;
+	sampler: Sampler;
+	link: Record<EnvKind, boolean>;
+}
+
+// ---- Ranges and knob scales ----
+
+export const TIME_MIN = 1;
+export const TIME_MAX = 5000;
+export const CUTOFF_MIN = 20;
+export const CUTOFF_MAX = 20000;
+export const ENV_OCTAVES = 7;
+export const MAX_VOICES = 16;
+
+/** Knob position (0–1) → ms, logarithmic from 1 ms to 5 s: half the knob covers 1–70 ms, 85% reaches 1.4 s. */
+export function knobToTime(p: number): number {
+	return TIME_MIN * Math.pow(TIME_MAX / TIME_MIN, clamp01(p));
+}
+export function timeToKnob(ms: number): number {
+	return clamp01(Math.log(Math.max(TIME_MIN, ms) / TIME_MIN) / Math.log(TIME_MAX / TIME_MIN));
+}
+
+export function knobToFreq(p: number): number {
+	return CUTOFF_MIN * Math.pow(CUTOFF_MAX / CUTOFF_MIN, clamp01(p));
+}
+export function freqToKnob(hz: number): number {
+	return clamp01(
+		Math.log(Math.max(CUTOFF_MIN, hz) / CUTOFF_MIN) / Math.log(CUTOFF_MAX / CUTOFF_MIN)
+	);
+}
+
+/** "3.2 ms", "250 ms", "1.25 s". */
+export function formatTime(ms: number): string {
+	if (ms >= 1000) return `${trim(ms / 1000, ms >= 10000 ? 1 : 2)} s`;
+	return `${trim(ms, ms < 10 ? 1 : 0)} ms`;
+}
+
+export function formatFreq(hz: number): string {
+	return hz >= 1000 ? `${trim(hz / 1000, hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
+}
+
+export function formatPercent(v: number, signed = false): string {
+	const n = Math.round(v * 100);
+	return `${signed && n > 0 ? '+' : ''}${n}%`;
+}
+
+function trim(v: number, digits: number): string {
+	return String(Number(v.toFixed(digits)));
+}
+
+function clamp01(v: number): number {
+	return Math.min(1, Math.max(0, v));
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+	return Math.min(hi, Math.max(lo, v));
+}
+
+/** Web Audio's biquad Q for a resonance of 0–1. Lowpass/highpass Q is in dB; bandpass Q is a plain ratio. */
+export function filterQ(type: FilterType, res: number): number {
+	return type === 'bandpass' ? 0.5 * Math.pow(2, res * 6) : -3 + res * 27;
+}
+
+// ---- Envelope shape (shared by the engine and the drawing, so the picture is what you hear) ----
+
+/** Decay and release are exponential, reaching within 1% of their target at the set time. */
+export const ENV_CURVE = 5;
+
+/** Envelope level (0–1) `t` ms after the note starts, while held. */
+export function envHeldLevel(env: Env, t: number): number {
+	if (t <= 0) return 0;
+	if (t < env.a) return t / env.a;
+	const k = (t - env.a) / Math.max(env.d, 0.001);
+	return env.s + (1 - env.s) * Math.exp(-ENV_CURVE * k);
+}
+
+/** Envelope level `t` ms after release, starting from `from`. */
+export function envReleaseLevel(env: Env, from: number, t: number): number {
+	return from * Math.exp((-ENV_CURVE * Math.max(0, t)) / Math.max(env.r, 0.001));
+}
+
+// ---- Defaults and presets ----
+
+export const env = (a: number, d: number, s: number, r: number): Env => ({ a, d, s, r });
+
+function filter(over: Partial<Filter> = {}): Filter {
+	return {
+		on: false,
+		type: 'lowpass',
+		cutoff: 20000,
+		res: 0.1,
+		amount: 0,
+		env: env(1, 400, 1, 300),
+		...over
+	};
+}
+
+function emptySlot(): SampleSlot {
+	return { src: null, name: '', level: 0.8, root: 60, tune: 0, loop: true };
+}
+
+export function pianoSlot(): SampleSlot {
+	return {
+		src: 'builtin:piano',
+		name: 'GrandPiano C3 f',
+		level: 0.9,
+		root: 60,
+		tune: 0,
+		loop: true
+	};
+}
+
+function base(): Patch {
+	return {
+		preset: 'Sine Synth',
+		edited: false,
+		engine: 'synth',
+		master: 0.8,
+		wave: {
+			on: true,
+			level: 0.7,
+			wave: 'sine',
+			octave: 0,
+			fine: 0,
+			voices: 8,
+			mono: false,
+			legato: false,
+			glide: TIME_MIN,
+			filter: filter(),
+			amp: env(5, 300, 0.8, 250)
+		},
+		sampler: {
+			on: false,
+			level: 0.8,
+			slots: [emptySlot(), emptySlot(), emptySlot()],
+			filter: filter(),
+			amp: env(5, 300, 0.8, 250)
+		},
+		link: { amp: true, filter: true }
+	};
+}
+
+function waveSynth(
+	name: string,
+	wave: Wave,
+	f?: Partial<Filter>,
+	amp = env(5, 300, 0.8, 250)
+): Patch {
+	const p = base();
+	p.preset = name;
+	p.wave.wave = wave;
+	p.wave.amp = amp;
+	p.sampler.amp = { ...amp };
+	if (f) {
+		p.wave.filter = filter(f);
+		p.sampler.filter = filter({ ...f, env: { ...f.env! } });
+	}
+	return p;
+}
+
+export const PRESETS: Record<string, () => Patch> = {
+	'Sine Synth': () => waveSynth('Sine Synth', 'sine'),
+	'Tri Synth': () => waveSynth('Tri Synth', 'triangle', undefined, env(4, 400, 0.7, 300)),
+	'Saw Synth': () =>
+		waveSynth(
+			'Saw Synth',
+			'sawtooth',
+			{
+				on: true,
+				type: 'lowpass',
+				cutoff: 600,
+				res: 0.25,
+				amount: 0.55,
+				env: env(2, 450, 0.3, 350)
+			},
+			env(3, 600, 0.7, 300)
+		),
+	Piano: () => {
+		const p = base();
+		p.preset = 'Piano';
+		p.wave.on = false;
+		p.sampler.on = true;
+		p.sampler.slots[0] = pianoSlot();
+		// The recording decays by itself: hold it at full level, short release like lifting a key.
+		p.sampler.amp = env(1, 5000, 1, 350);
+		p.wave.amp = { ...p.sampler.amp };
+		return p;
+	}
+};
+
+export const PRESET_NAMES = Object.keys(PRESETS);
+
+export function defaultPatch(): Patch {
+	return PRESETS['Sine Synth']();
+}
+
+/** A saved patch from an older version: fills in anything missing. */
+export function migrate(raw: unknown): Patch {
+	const d = defaultPatch();
+	if (!raw || typeof raw !== 'object') return d;
+	const r = raw as Partial<Patch>;
+	const slots = Array.from({ length: 3 }, (_, i) => ({
+		...d.sampler.slots[i],
+		...(r.sampler?.slots?.[i] ?? {})
+	}));
+	return {
+		...d,
+		...r,
+		wave: {
+			...d.wave,
+			...r.wave,
+			filter: { ...d.wave.filter, ...r.wave?.filter },
+			amp: { ...d.wave.amp, ...r.wave?.amp }
+		},
+		sampler: {
+			...d.sampler,
+			...r.sampler,
+			slots,
+			filter: { ...d.sampler.filter, ...r.sampler?.filter },
+			amp: { ...d.sampler.amp, ...r.sampler?.amp }
+		},
+		link: { ...d.link, ...r.link }
+	};
+}
+
+// ---- Linking ----
+
+export function other(id: SynthId): SynthId {
+	return id === 'wave' ? 'sampler' : 'wave';
+}
+
+export function envOf(p: Patch, id: SynthId, kind: EnvKind): Env {
+	return kind === 'amp' ? p[id].amp : p[id].filter.env;
+}
+
+function setEnv(p: Patch, id: SynthId, kind: EnvKind, e: Env) {
+	if (kind === 'amp') p[id].amp = { ...e };
+	else p[id].filter.env = { ...e };
+}
+
+/** Changes one envelope value, and the other synth's matching envelope too while they're linked. */
+export function editEnv(p: Patch, id: SynthId, kind: EnvKind, change: Partial<Env>) {
+	const next = { ...envOf(p, id, kind), ...change };
+	setEnv(p, id, kind, next);
+	if (p.link[kind]) setEnv(p, other(id), kind, next);
+}
+
+/** Unlinks, or links and snaps the other synth's envelope to this one. */
+export function toggleLink(p: Patch, id: SynthId, kind: EnvKind) {
+	p.link[kind] = !p.link[kind];
+	if (p.link[kind]) setEnv(p, other(id), kind, envOf(p, id, kind));
+}
+
+// ---- Notes ----
+
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+/** MIDI note → "C4" (C4 = 60 = middle C, the app's convention). */
+export function noteName(n: number): string {
+	return `${NAMES[((n % 12) + 12) % 12]}${Math.floor(n / 12) - 1}`;
+}
+
+export function midiToHz(n: number): number {
+	return 440 * Math.pow(2, (n - 69) / 12);
+}

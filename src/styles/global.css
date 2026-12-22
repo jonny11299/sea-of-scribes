@@ -73,6 +73,18 @@
 	--rod: #8a6a3c;
 	--heading: #5a3b12;
 
+	/* Synth Engine displays: dark screens with a glowing trace, in every theme. */
+	--glow: #18d8fc;
+	--screen: #0b0f14;
+	--screen-edge: #000000;
+	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
+	--screen-text: #c8d3dc;
+	--dot: #ffffff;
+	--knob-track: color-mix(in srgb, var(--text) 22%, transparent);
+	--knob-cap: var(--bg);
+	--key-white: #eeeeee;
+	--key-black: #1a1a1a;
+
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
 	--hair: 1px;
@@ -92,6 +104,13 @@
 	--rod: #7a6231;
 	--heading: #f4e99f;
 	--a-visited: #dd00dd;
+
+	--glow: #4cd3ff;
+	--screen: #07090c;
+	--screen-edge: #2a2f36;
+	--knob-cap: #1d1f26;
+	--key-white: #d8d8d8;
+	--key-black: #111111;
 
 	--font-scale: 1.1;
 }
@@ -117,6 +136,14 @@
 
 	--font-display: 'MedievalSharp', serif;
 	--font-scale: 1.1;
+
+	--glow: #f2b04b;
+	--screen: #1c130a;
+	--screen-edge: #814718;
+	--screen-text: #e9d9b4;
+	--dot: #fff4d6;
+	--key-white: #f9f4ce;
+	--key-black: #362e23;
 }
 
 *,

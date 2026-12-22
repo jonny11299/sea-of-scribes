@@ -11,13 +11,9 @@ import { type Take, type TakeNote, takeId } from '../engine/take';
 import { toNumber } from '../engine/fraction';
 import { fingerChord } from '../engine/fingering';
 
-let ctx: AudioContext | null = null;
+import { audio } from '../audio/context';
 
-export function audio(): AudioContext {
-	if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' });
-	if (ctx.state === 'suspended') void ctx.resume();
-	return ctx;
-}
+export { audio };
 
 /** Context time (s) at which a MIDI event with a performance.now() timestamp was heard. */
 function ctxTimeFor(perfMs: number): number {

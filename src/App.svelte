@@ -8,6 +8,8 @@
 	import HelpBox from './ui/HelpBox.svelte';
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
+	import SynthWindow from './ui/synth/SynthWindow.svelte';
+	import { initSynth } from './ui/synth/synth.svelte';
 	import RecordingPanel from './ui/panels/RecordingPanel.svelte';
 	import VelocityPanel from './ui/panels/VelocityPanel.svelte';
 	import TuningPanel from './ui/panels/TuningPanel.svelte';
@@ -35,6 +37,7 @@
 
 	onMount(() => {
 		saveSettings(); // applies theme and editor settings
+		initSynth(); // the saved patch and its samples, so playback sounds right without opening the page
 		const offMenu = host?.onMenu((a) => menuAction(a));
 		host?.onCloseRequested(async () => {
 			if (!editor().dirty || (await host!.confirmDiscard('Quit and discard unsaved changes?'))) host!.closeNow();
@@ -129,10 +132,7 @@
 		{:else if app.tab === 'settings'}
 			<div class="window"><SettingsWindow /></div>
 		{:else}
-			<div class="synth window">
-				<h1>Synth Engine</h1>
-				<p class="mute">Empty in v1.0. Playback runs through alphaTab until our own synth and sampler read the score directly.</p>
-			</div>
+			<div class="synth window"><SynthWindow /></div>
 		{/if}
 	</main>
 	<StatusBar />
@@ -204,13 +204,6 @@
 		border-left: var(--hair) solid var(--border);
 	}
 	.synth {
-		padding: var(--space-xl) var(--space-s-l);
-		display: grid;
-		gap: var(--space-s);
-		align-content: start;
-	}
-	.synth p {
-		margin: 0;
-		max-width: 60ch;
+		overflow: hidden;
 	}
 </style>

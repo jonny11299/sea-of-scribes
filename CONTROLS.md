@@ -92,3 +92,11 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Tuplet past the barline — Notate, Tab — split over the barline into two tuplets of the same ratio with the note across it tied; if that can't be written, it moves to the next measure with rests before it; a tuplet in the way is pushed right, out of the following rests — glossary pass
 - Writing or moving a single note after a run on one string (letters, clicks, ↑ ↓) — Notate — goes up a string once it is 5 frets or more above the run's lowest fret (frets under 3 count as 3) — glossary pass
 - Side tabs Recording / Tuning — Notate, Tab — one open at a time; clicking the open one closes it. Recording now holds the Velocity settings below its own (the Velocity tab is gone) — panels pass
+- Presets (Sine Synth / Tri Synth / Saw Synth / Piano) — Synth Engine — load a sound — synth step
+- Score plays through Synth Engine / General MIDI — Synth Engine — which sound plays the score and edit previews — synth step
+- Knobs: drag up/down (Shift = fine), scroll, arrow keys / PageUp / PageDown / Home / End, double-click resets — Synth Engine — every knob — synth step
+- Envelope display: drag the attack peak (time), the decay point (time and sustain level) or the release end (time) — Synth Engine — edit an ADSR — synth step
+- Unlink amp / Link amp, Unlink filter / Link filter — Synth Engine, by each envelope — linked envelopes edit together; linking snaps the other synth's envelope to this one — synth step
+- ⏻ power and Level — Synth Engine, each synth's header — turn the waveform synth or sampler on/off and set its level — synth step
+- Load / × / drop a file on a slot — Synth Engine › Sampler — load or empty one of three sample slots (AIFF, WAV, MP3, FLAC, OGG) — synth step
+- Keyboard strip (click or drag) — Synth Engine — try the sound, E2–E5 — synth step
