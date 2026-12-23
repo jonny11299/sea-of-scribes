@@ -2,7 +2,8 @@
 
 Records a MIDI guitar (Rock Band 3 Fender Mustang Pro-Guitar) live into standard notation and tab, for odd meters and
 tuplets, and exports Guitar Pro (.gp) files. Spec: [SPEC.md](SPEC.md). Controls: [CONTROLS.md](CONTROLS.md).
-Choices the spec didn't make: [DECISIONS.md](DECISIONS.md).
+Choices the spec didn't make: [DECISIONS.md](DECISIONS.md). Future features:
+[IDEAS.md](IDEAS.md).
 
 ## Run
 
@@ -26,10 +27,14 @@ npm run dist:mac   # packaged installers (electron-builder); dist:win on Windows
   and transpose, the editor commands behind every hotkey (`editor.ts`), take files, the render step (`quantize.ts`),
   velocity mapping, the click pattern, and the alphaTab adapter + .gp export (`adapter/alphatab.ts`).
 - `src/audio/` — the Synth Engine (no UI): patch and presets, the Web Audio engine (waveform synth + three-slot
-  sampler), AIFF reader, sample loading, and the scheduler that plays the score in step with alphaTab.
+  sampler), the effects (pedal, saturator, EQ), AIFF reader, sample loading, and the scheduler that plays the score in step with alphaTab.
 - `src/ui/` — Svelte 5 UI: transport bar, score view (alphaTab), panels, Settings with the MIDI logger, recorder.
 - `electron/` — main process (MIDI permission, menus, project folders, dialogs) and preload bridge.
 - `test/` — Vitest tests for every time-model rule, XML, editor commands, adapter/.gp round trip, quantizer.
+
+## Library on disk
+
+`Sea of Scribes/` in the user's Music folder: `presets/user/` (JSON) and `samples/user/` (audio files).
 
 ## Project on disk
 

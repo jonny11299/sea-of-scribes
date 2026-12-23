@@ -11,8 +11,14 @@ import {
 	migrate,
 	envHeldLevel,
 	envReleaseLevel,
-	noteName
+	noteName,
+	tuneForRoot,
+	modLevel
 } from '../src/audio/patch';
+import { bandDb, defaultFx, pedalShape, satShape } from '../src/audio/fx';
+import { fileNameFor } from '../src/ui/synth/library';
+import { parseTags, readPresetFile, writePresetFile } from '../src/ui/synth/presetFile';
+import { used } from '../src/ui/synth/recent';
 import { parseAiff, rootFromName, peaks } from '../src/audio/aiff';
 import { songNotes, eventsBetween, type SongEvent } from '../src/audio/song';
 
@@ -76,12 +82,156 @@ describe('presets', () => {
 		expect(piano.wave.on).toBe(false);
 		expect(piano.sampler.slots[0].src).toBe('builtin:piano');
 	});
+	it('starts a song on the grand piano with a 3 ms release, loops off', () => {
+		const p = defaultPatch();
+		expect(p.preset).toBe('Piano');
+		expect(p.sampler.on).toBe(true);
+		expect(p.sampler.slots[0].src).toBe('builtin:piano');
+		expect(p.sampler.amp.r).toBe(3);
+		expect(p.wave.amp.r).toBe(3);
+		for (const make of Object.values(PRESETS)) {
+			const q = make();
+			expect(q.sampler.slots[0].src).toBe('builtin:piano');
+			for (const slot of q.sampler.slots) expect(slot.loop).toBe(false);
+			expect(q.wave.amp.r).toBe(3);
+			expect(q.sampler.amp.r).toBe(3);
+		}
+	});
+	it('gives the sampler its own voicing', () => {
+		const p = defaultPatch();
+		expect(p.sampler).toMatchObject({ voices: 16, mono: false, legato: false });
+		const old = migrate({ sampler: { on: true, level: 0.5 } });
+		expect(old.sampler.voices).toBe(16);
+		expect(old.sampler.glide).toBeGreaterThan(0);
+	});
 	it('fills in missing fields from older saves', () => {
 		const p = migrate({ master: 0.3, wave: { wave: 'square' } });
 		expect(p.master).toBe(0.3);
 		expect(p.wave.wave).toBe('square');
 		expect(p.wave.amp.r).toBeGreaterThan(0);
 		expect(p.sampler.slots).toHaveLength(3);
+	});
+});
+
+describe('modulator', () => {
+	it('is off in every preset, and only the waveform synth has one', () => {
+		for (const make of Object.values(PRESETS)) {
+			expect(make().wave.mod.on).toBe(false);
+			expect('mod' in make().sampler).toBe(false);
+		}
+	});
+	it('adds the envelope to the base amount, kept within 0–1', () => {
+		const m = { ...defaultPatch().wave.mod, amount: 0.2, envAmount: 0.5 };
+		expect(modLevel(m, 0)).toBeCloseTo(0.2);
+		expect(modLevel(m, 1)).toBeCloseTo(0.7);
+		expect(modLevel({ ...m, amount: 0.8 }, 1)).toBe(1);
+		expect(modLevel({ ...m, envAmount: -1 }, 1)).toBe(0);
+	});
+	it('is filled in for songs saved before it, and kept for later ones', () => {
+		const old = migrate({ wave: { wave: 'square' } });
+		expect(old.wave.mod).toEqual(defaultPatch().wave.mod);
+		const p = migrate({ wave: { mod: { on: true, type: 'am', pitch: -12, env: { a: 40 } } } });
+		expect(p.wave.mod).toMatchObject({ on: true, type: 'am', pitch: -12, wave: 'sine' });
+		expect(p.wave.mod.env).toEqual({ ...defaultPatch().wave.mod.env, a: 40 });
+	});
+});
+
+describe('effects', () => {
+	it('are off in every preset, in the order low shelf, three mids, high shelf', () => {
+		for (const make of Object.values(PRESETS)) {
+			const { pedal, saturator, eq } = make().fx;
+			expect([pedal.on, saturator.on, eq.on]).toEqual([false, false, false]);
+			expect(eq.bands.map((b) => b.type)).toEqual([
+				'lowshelf',
+				'peaking',
+				'peaking',
+				'peaking',
+				'highshelf'
+			]);
+		}
+	});
+	it('are filled in for songs saved before them, and kept for later ones', () => {
+		expect(migrate({ wave: { wave: 'square' } }).fx).toEqual(defaultFx());
+		const p = migrate({
+			fx: {
+				pedal: { on: true, type: 'fuzz' },
+				saturator: { color: { depth: -3 } },
+				eq: { on: true, bands: [{ gain: 4 }] }
+			}
+		});
+		expect(p.fx.pedal).toMatchObject({ on: true, type: 'fuzz', mix: 1 });
+		expect(p.fx.saturator.color).toMatchObject({ on: false, depth: -3, freq: 1000 });
+		expect(p.fx.eq.bands).toHaveLength(5);
+		expect(p.fx.eq.bands[0]).toMatchObject({ type: 'lowshelf', gain: 4, freq: 100 });
+	});
+	it('curves are silent at rest and stay within bounds', () => {
+		const sat = [
+			'tube',
+			'soft',
+			'hard',
+			'diode',
+			'linfold',
+			'sinefold',
+			'rectify',
+			'crush'
+		] as const;
+		const pedal = ['overdrive', 'distortion', 'fuzz'] as const;
+		const all = [
+			...sat.map((c) => (x: number) => satShape(c, x)),
+			...pedal.map((c) => (x: number) => pedalShape(c, x))
+		];
+		for (const f of all) {
+			expect(f(0)).toBeCloseTo(0);
+			for (let x = -64; x <= 64; x += 0.37) expect(Math.abs(f(x))).toBeLessThanOrEqual(1.01);
+		}
+	});
+	it('EQ bands reach their gain where they should', () => {
+		const at = (type: 'lowshelf' | 'peaking' | 'highshelf', f: number, q = 1) =>
+			bandDb({ type, freq: 1000, gain: 9, q }, f);
+		expect(at('peaking', 1000)).toBeCloseTo(9);
+		expect(at('lowshelf', 20)).toBeCloseTo(9, 1);
+		expect(at('lowshelf', 15000)).toBeCloseTo(0, 1);
+		expect(at('highshelf', 15000)).toBeCloseTo(9, 1);
+		expect(at('highshelf', 20)).toBeCloseTo(0, 1);
+		expect(at('peaking', 2000, 8)).toBeLessThan(at('peaking', 2000, 0.5)); // higher Q is narrower
+	});
+});
+
+describe('preset files', () => {
+	it('keep the whole sound, the name and the tags', () => {
+		const patch = PRESETS['Saw Synth']();
+		patch.wave.amp.a = 321;
+		patch.sampler.slots[1] = { ...patch.sampler.slots[1], src: 'lib:tone A3.wav', start: 0.25 };
+		patch.fx.pedal.on = true;
+		const text = writePresetFile({ name: 'Big / Lead?', tags: ['lead'], patch });
+		const back = readPresetFile(`${fileNameFor('Big / Lead?')}.json`, text)!;
+		expect(back.name).toBe('Big / Lead?');
+		expect(back.tags).toEqual(['lead']);
+		expect(migrate(back.patch)).toEqual(patch);
+	});
+	it('go by their file name once renamed, and skip files that are not presets', () => {
+		const text = writePresetFile({ name: 'Old', tags: [], patch: {} });
+		expect(readPresetFile('New.json', text)?.name).toBe('New');
+		for (const bad of ['', '{', 'null', '[]', '{"name":"x"}', '{"patch":3}'])
+			expect(readPresetFile('x.json', bad)).toBeNull();
+	});
+	it('get names both Mac and Windows accept', () => {
+		expect(fileNameFor('a/b\\c:d*?"<>|')).toBe('a_b_c_d______');
+		expect(fileNameFor('  ..hidden. ')).toBe('hidden');
+		expect(fileNameFor('../../etc')).not.toContain('/');
+		expect(fileNameFor('con')).toBe('_con');
+		expect(fileNameFor(' . ')).toBe('');
+	});
+	it('read tags from a comma-separated line', () => {
+		expect(parseTags(' Lead, #dark ,,LEAD, two words')).toEqual(['lead', 'dark', 'two words']);
+	});
+	it('know which preset an older song used', () => {
+		expect(migrate({ preset: 'Saw Synth' }).presetId).toBe('default:Saw Synth');
+		expect(migrate({}).presetId).toBe('default:Piano');
+	});
+	it('list what was used last first, once each', () => {
+		expect(used(['a', 'b', 'c'], 'c')).toEqual(['c', 'a', 'b']);
+		expect(used(['a'], 'z')).toEqual(['z', 'a']);
 	});
 });
 
@@ -118,6 +268,29 @@ describe('AIFF', () => {
 		expect(rootFromName('GrandPiano C3 f')).toBe(60);
 		expect(rootFromName('Bass A#1')).toBe(46);
 		expect(rootFromName('kick')).toBeUndefined();
+		expect(rootFromName('A3')).toBe(69);
+		expect(rootFromName('Sub D0')).toBe(26);
+		expect(rootFromName('Sub_D1')).toBe(38);
+		expect(rootFromName('Lead-F#4')).toBe(78);
+		expect(rootFromName('Pad Bb2')).toBe(58);
+		expect(rootFromName('Bass3')).toBeUndefined();
+		expect(rootFromName('Track01')).toBeUndefined();
+	});
+	it('turns a file name note into Tune: distance from the sample to C3', () => {
+		expect(tuneForRoot(rootFromName('GrandPiano C3 f'))).toBe(0);
+		expect(tuneForRoot(rootFromName('tone A3'))).toBe(-9);
+		expect(tuneForRoot(rootFromName('Sub D0'))).toBe(34);
+		expect(tuneForRoot(undefined)).toBe(0);
+	});
+	it('starts samples at their beginning, also in songs saved before Start', () => {
+		for (const slot of defaultPatch().sampler.slots) expect(slot.start).toBe(0);
+		const p = migrate({ sampler: { slots: [{ src: 'user:0', name: 'x' }, { start: 0.4 }] } });
+		expect(p.sampler.slots.map((s) => s.start)).toEqual([0, 0.4, 0]);
+	});
+	it('folds an old saved root note into Tune', () => {
+		const p = migrate({ sampler: { slots: [{ src: 'user:0', name: 'x', root: 69, tune: 2 }] } });
+		expect(p.sampler.slots[0].tune).toBe(-7);
+		expect('root' in p.sampler.slots[0]).toBe(false);
 	});
 });
 

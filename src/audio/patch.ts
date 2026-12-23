@@ -7,6 +7,8 @@
  * other synth's ("snaps" it).
  */
 
+import { defaultFx, migrateFx, type Fx } from './fx';
+
 export type Wave = 'sine' | 'triangle' | 'sawtooth' | 'square';
 export type FilterType = 'lowpass' | 'highpass' | 'bandpass';
 export type SynthId = 'wave' | 'sampler';
@@ -21,6 +23,7 @@ export interface Env {
 }
 
 export interface Filter {
+	/** Off bypasses it; its settings can still be changed, and switching it on applies them to sounding notes. */
 	on: boolean;
 	type: FilterType;
 	/** Hz. */
@@ -32,13 +35,8 @@ export interface Filter {
 	env: Env;
 }
 
-export interface WaveSynth {
-	on: boolean;
-	level: number;
-	wave: Wave;
-	octave: number;
-	/** Cents. */
-	fine: number;
+/** How notes are allotted to voices; both synths have it. */
+export interface Voicing {
 	/** Most notes at once in poly mode, 1–16. */
 	voices: number;
 	mono: boolean;
@@ -46,6 +44,36 @@ export interface WaveSynth {
 	legato: boolean;
 	/** Glide (portamento) time in ms; at the knob's minimum it is off. */
 	glide: number;
+}
+
+export type ModType = 'fm' | 'am';
+
+/**
+ * The waveform synth's modulator: a second oscillator per note that bends the main one's pitch (FM) or level
+ * (AM), before the filter. How much, 0–1, is `amount` + `envAmount` × its envelope (see modLevel).
+ */
+export interface Mod {
+	/** Off bypasses it; its settings can still be changed. */
+	on: boolean;
+	type: ModType;
+	wave: Wave;
+	/** Semitones from the main oscillator, −MOD_PITCH_RANGE…MOD_PITCH_RANGE. */
+	pitch: number;
+	/** Modulation that is always there, 0–1. */
+	amount: number;
+	/** How far the envelope moves the amount: −1…1. */
+	envAmount: number;
+	env: Env;
+}
+
+export interface WaveSynth extends Voicing {
+	on: boolean;
+	level: number;
+	wave: Wave;
+	octave: number;
+	/** Cents. */
+	fine: number;
+	mod: Mod;
 	filter: Filter;
 	amp: Env;
 }
@@ -55,15 +83,15 @@ export interface SampleSlot {
 	src: string | null;
 	name: string;
 	level: number;
-	/** MIDI note the sample sounds at unshifted. */
-	root: number;
-	/** Semitones. */
+	/** Semitones from the sample's own pitch: the sample plays unshifted at C3 (SAMPLE_CENTER) plus this. */
 	tune: number;
+	/** Where in the sample a note starts playing: 0 is its beginning, 1 its end. */
+	start: number;
 	/** Play the file's sustain loop while the note is held. */
 	loop: boolean;
 }
 
-export interface Sampler {
+export interface Sampler extends Voicing {
 	on: boolean;
 	level: number;
 	slots: SampleSlot[];
@@ -74,6 +102,8 @@ export interface Sampler {
 export interface Patch {
 	/** The preset last loaded; `edited` once anything changes. */
 	preset: string;
+	/** Which one it is: 'default:<name>', or 'user:<file>' in the user's library. */
+	presetId: string;
 	edited: boolean;
 	/** 'synth' plays the score through this engine; 'gm' through alphaTab's General MIDI sound font. */
 	engine: 'synth' | 'gm';
@@ -81,6 +111,8 @@ export interface Patch {
 	wave: WaveSynth;
 	sampler: Sampler;
 	link: Record<EnvKind, boolean>;
+	/** Effects on both synths together. */
+	fx: Fx;
 }
 
 // ---- Ranges and knob scales ----
@@ -91,6 +123,9 @@ export const CUTOFF_MIN = 20;
 export const CUTOFF_MAX = 20000;
 export const ENV_OCTAVES = 7;
 export const MAX_VOICES = 16;
+export const MOD_PITCH_RANGE = 24;
+/** FM index (pitch swing ÷ modulator frequency) at 100%. */
+export const FM_MAX_INDEX = 8;
 
 /** Knob position (0–1) → ms, logarithmic from 1 ms to 5 s: half the knob covers 1–70 ms, 85% reaches 1.4 s. */
 export function knobToTime(p: number): number {
@@ -159,6 +194,11 @@ export function envReleaseLevel(env: Env, from: number, t: number): number {
 	return from * Math.exp((-ENV_CURVE * Math.max(0, t)) / Math.max(env.r, 0.001));
 }
 
+/** Modulation amount (0–1) when the modulator's envelope is at `level`. The engine does the same sum in audio. */
+export function modLevel(m: Mod, level: number): number {
+	return clamp01(m.amount + m.envAmount * level);
+}
+
 // ---- Defaults and presets ----
 
 export const env = (a: number, d: number, s: number, r: number): Env => ({ a, d, s, r });
@@ -175,8 +215,21 @@ function filter(over: Partial<Filter> = {}): Filter {
 	};
 }
 
+/** Off, but set so that switching it on is heard: a pluck that gets duller as the note rings. */
+function modulator(): Mod {
+	return {
+		on: false,
+		type: 'fm',
+		wave: 'sine',
+		pitch: 0,
+		amount: 0.1,
+		envAmount: 0.3,
+		env: env(1, 500, 0.2, 300)
+	};
+}
+
 function emptySlot(): SampleSlot {
-	return { src: null, name: '', level: 0.8, root: 60, tune: 0, loop: true };
+	return { src: null, name: '', level: 0.8, tune: 0, start: 0, loop: false };
 }
 
 export function pianoSlot(): SampleSlot {
@@ -184,15 +237,32 @@ export function pianoSlot(): SampleSlot {
 		src: 'builtin:piano',
 		name: 'GrandPiano C3 f',
 		level: 0.9,
-		root: 60,
 		tune: 0,
-		loop: true
+		start: 0,
+		loop: false
 	};
 }
 
+/** Default amp envelope release, in every preset. */
+export const DEFAULT_RELEASE = 3;
+
+/** The key a sample plays at its own pitch (C3, Ableton's naming) before Tune. */
+export const SAMPLE_CENTER = 60;
+/** Tune knob range, in semitones either way. */
+export const TUNE_RANGE = 48;
+
+/** Tune for a sample whose root note is `root`, so it plays in key: C3 sounds as C3. */
+export function tuneForRoot(root: number | undefined): number {
+	if (root === undefined) return 0;
+	return Math.max(-TUNE_RANGE, Math.min(TUNE_RANGE, SAMPLE_CENTER - root));
+}
+
+const voicing = (): Voicing => ({ voices: 8, mono: false, legato: false, glide: TIME_MIN });
+
 function base(): Patch {
 	return {
-		preset: 'Sine Synth',
+		preset: 'Piano',
+		presetId: 'default:Piano',
 		edited: false,
 		engine: 'synth',
 		master: 0.8,
@@ -202,21 +272,23 @@ function base(): Patch {
 			wave: 'sine',
 			octave: 0,
 			fine: 0,
-			voices: 8,
-			mono: false,
-			legato: false,
-			glide: TIME_MIN,
+			...voicing(),
+			mod: modulator(),
 			filter: filter(),
-			amp: env(5, 300, 0.8, 250)
+			amp: env(5, 300, 0.8, DEFAULT_RELEASE)
 		},
 		sampler: {
 			on: false,
 			level: 0.8,
-			slots: [emptySlot(), emptySlot(), emptySlot()],
+			...voicing(),
+			voices: 16,
+			// The grand piano is in slot 1 in every preset, so turning the sampler on always has a sound.
+			slots: [pianoSlot(), emptySlot(), emptySlot()],
 			filter: filter(),
-			amp: env(5, 300, 0.8, 250)
+			amp: env(5, 300, 0.8, DEFAULT_RELEASE)
 		},
-		link: { amp: true, filter: true }
+		link: { amp: true, filter: true },
+		fx: defaultFx()
 	};
 }
 
@@ -224,10 +296,11 @@ function waveSynth(
 	name: string,
 	wave: Wave,
 	f?: Partial<Filter>,
-	amp = env(5, 300, 0.8, 250)
+	amp = env(5, 300, 0.8, DEFAULT_RELEASE)
 ): Patch {
 	const p = base();
 	p.preset = name;
+	p.presetId = `default:${name}`;
 	p.wave.wave = wave;
 	p.wave.amp = amp;
 	p.sampler.amp = { ...amp };
@@ -240,7 +313,8 @@ function waveSynth(
 
 export const PRESETS: Record<string, () => Patch> = {
 	'Sine Synth': () => waveSynth('Sine Synth', 'sine'),
-	'Tri Synth': () => waveSynth('Tri Synth', 'triangle', undefined, env(4, 400, 0.7, 300)),
+	'Tri Synth': () =>
+		waveSynth('Tri Synth', 'triangle', undefined, env(4, 400, 0.7, DEFAULT_RELEASE)),
 	'Saw Synth': () =>
 		waveSynth(
 			'Saw Synth',
@@ -253,16 +327,15 @@ export const PRESETS: Record<string, () => Patch> = {
 				amount: 0.55,
 				env: env(2, 450, 0.3, 350)
 			},
-			env(3, 600, 0.7, 300)
+			env(3, 600, 0.7, DEFAULT_RELEASE)
 		),
 	Piano: () => {
 		const p = base();
 		p.preset = 'Piano';
 		p.wave.on = false;
 		p.sampler.on = true;
-		p.sampler.slots[0] = pianoSlot();
-		// The recording decays by itself: hold it at full level, short release like lifting a key.
-		p.sampler.amp = env(1, 5000, 1, 350);
+		// The recording decays by itself: hold it at full level, stop it on release.
+		p.sampler.amp = env(1, 5000, 1, DEFAULT_RELEASE);
 		p.wave.amp = { ...p.sampler.amp };
 		return p;
 	}
@@ -270,8 +343,9 @@ export const PRESETS: Record<string, () => Patch> = {
 
 export const PRESET_NAMES = Object.keys(PRESETS);
 
+/** What a new song sounds like: the grand piano. */
 export function defaultPatch(): Patch {
-	return PRESETS['Sine Synth']();
+	return PRESETS.Piano();
 }
 
 /** A saved patch from an older version: fills in anything missing. */
@@ -279,16 +353,27 @@ export function migrate(raw: unknown): Patch {
 	const d = defaultPatch();
 	if (!raw || typeof raw !== 'object') return d;
 	const r = raw as Partial<Patch>;
-	const slots = Array.from({ length: 3 }, (_, i) => ({
-		...d.sampler.slots[i],
-		...(r.sampler?.slots?.[i] ?? {})
-	}));
+	const slots = Array.from({ length: 3 }, (_, i) => {
+		const { root, ...slot } = {
+			...d.sampler.slots[i],
+			...(r.sampler?.slots?.[i] ?? {})
+		} as SampleSlot & { root?: number };
+		// Older songs kept a separate root note: fold it into Tune.
+		if (typeof root === 'number') slot.tune += SAMPLE_CENTER - root;
+		return slot;
+	});
 	return {
 		...d,
 		...r,
+		presetId: r.presetId ?? (r.preset ? `default:${r.preset}` : d.presetId),
 		wave: {
 			...d.wave,
 			...r.wave,
+			mod: {
+				...d.wave.mod,
+				...r.wave?.mod,
+				env: { ...d.wave.mod.env, ...r.wave?.mod?.env }
+			},
 			filter: { ...d.wave.filter, ...r.wave?.filter },
 			amp: { ...d.wave.amp, ...r.wave?.amp }
 		},
@@ -299,7 +384,8 @@ export function migrate(raw: unknown): Patch {
 			filter: { ...d.sampler.filter, ...r.sampler?.filter },
 			amp: { ...d.sampler.amp, ...r.sampler?.amp }
 		},
-		link: { ...d.link, ...r.link }
+		link: { ...d.link, ...r.link },
+		fx: migrateFx(r.fx)
 	};
 }
 

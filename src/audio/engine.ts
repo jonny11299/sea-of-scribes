@@ -1,31 +1,45 @@
 /**
  * The Synth Engine: a waveform synth and a three-slot sampler on Web Audio.
  *
- *   wave:    oscillator ─────────────┐
- *   sampler: slot 1 ─ slot 2 ─ slot 3 ┴→ [filter ← filter env] → amp env → velocity → synth level ┐
- *                                                                                               → limiter → master → out
+ *   wave:    oscillator (← modulator) ┐        ┌→ filter (← filter env) → wet ┐
+ *   sampler: slot 1 ─ slot 2 ─ slot 3 ┴→ mix ─┤                              ├→ amp env → velocity → synth level ┐
+ *                                             └→ dry ────────────────────────┘                                  → effects → limiter → master
+ *
+ * Every voice has its filter and filter envelope running; the filter switch only crossfades between the wet
+ * and dry paths. So the filter can be set up while off, and switching it on is heard at once, on notes
+ * already sounding too.
+ *
+ * The modulator (waveform synth only) is a second oscillator per note. FM drives the main oscillator's
+ * frequency; AM drives a gain right after it. It too runs all the time, and its switch only opens or closes it.
+ *
+ * Both synths have the same voicing: poly (1–16 voices, oldest stolen) or mono, legato, glide.
  *
  * Notes may be scheduled ahead (`t` in context seconds), but calls must come in time order: mono, legato and
  * glide follow the order notes arrive in. Envelope settings are read when a note starts or is released;
- * levels, cutoff, resonance and envelope amount also change notes already sounding.
+ * levels, filter settings and the filter switch also change notes already sounding.
  */
 import { audio } from './context';
 import type { DecodedSample } from './aiff';
+import { FxChain } from './fxChain';
 import {
 	ENV_CURVE,
 	ENV_OCTAVES,
+	FM_MAX_INDEX,
 	MAX_VOICES,
+	SAMPLE_CENTER,
 	TIME_MIN,
 	filterQ,
 	midiToHz,
 	type Env,
 	type Filter,
+	type Mod,
 	type Patch,
 	type SynthId
 } from './patch';
 
-const SAMPLER_VOICES = 32;
 const STEAL_S = 0.006;
+const SWITCH_S = 0.01;
+const SYNTHS: SynthId[] = ['wave', 'sampler'];
 
 export interface LoadedSample {
 	buffer: AudioBuffer;
@@ -42,6 +56,8 @@ export interface VoiceView {
 	release: number | null;
 	amp: Env;
 	filter: Env;
+	/** The modulator's envelope; only the waveform synth has one. */
+	mod: Env | null;
 }
 
 type Param = AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
@@ -73,6 +89,108 @@ function velocityGain(vel: number): number {
 	return Math.pow(Math.min(127, Math.max(1, vel)) / 127, 1.5);
 }
 
+/** A sound source whose pitch follows the voice's note: an oscillator, or a sample played at a rate. */
+interface Pitched {
+	param: Param;
+	value: (key: number) => number;
+}
+
+/**
+ * One note's modulator.
+ *
+ *   base ───────────────┐
+ *   envelope → envGain ─┴→ clamp 0–1 = amount ─→ (sets depth's gain)
+ *   osc → depth ─┬→ hz → ratio → fm → main oscillator's frequency
+ *                └→ ½ ┐
+ *   amount → −½ ──────┴→ am → level's gain (at rest 1)
+ *
+ * FM: the swing is index × modulator frequency, so a sound keeps its character across the keyboard. AM: the
+ * level swings between 1 and 1 − amount, so it never gets louder than the plain oscillator.
+ */
+class Modulator {
+	readonly osc: OscillatorNode;
+	readonly envSource: ConstantSourceNode;
+	/** The main oscillator goes through this (AM). */
+	readonly level: GainNode;
+	/** Hz of the unshifted note; follows the voice's pitch. */
+	readonly hz: GainNode;
+	readonly sources: AudioScheduledSourceNode[];
+	readonly nodes: AudioNode[];
+	private readonly base: ConstantSourceNode;
+	private readonly envGain: GainNode;
+	private readonly ratio: GainNode;
+	private readonly fm: GainNode;
+	private readonly am: GainNode;
+
+	constructor(
+		ctx: AudioContext,
+		carrier: OscillatorNode,
+		key: number,
+		cents: number,
+		m: Mod,
+		t: number
+	) {
+		this.osc = new OscillatorNode(ctx, {
+			type: m.wave,
+			frequency: midiToHz(key),
+			detune: cents + m.pitch * 100
+		});
+		this.envSource = new ConstantSourceNode(ctx, { offset: 0 });
+		this.base = new ConstantSourceNode(ctx, { offset: m.amount });
+		this.envGain = new GainNode(ctx, { gain: m.envAmount });
+		// The curve spans −1…1: nothing below zero, straight up to 1, and 1 beyond.
+		const clamp = new WaveShaperNode(ctx, { curve: new Float32Array([0, 0, 1]) });
+		const depth = new GainNode(ctx, { gain: 0 });
+		this.hz = new GainNode(ctx, { gain: midiToHz(key) });
+		this.ratio = new GainNode(ctx, { gain: fmRatio(m) });
+		this.fm = new GainNode(ctx, { gain: m.on && m.type === 'fm' ? 1 : 0 });
+		this.am = new GainNode(ctx, { gain: m.on && m.type === 'am' ? 1 : 0 });
+		this.level = new GainNode(ctx, { gain: 1 });
+		const half = new GainNode(ctx, { gain: 0.5 });
+		const minusHalf = new GainNode(ctx, { gain: -0.5 });
+
+		this.base.connect(clamp);
+		this.envSource.connect(this.envGain).connect(clamp);
+		clamp.connect(depth.gain);
+		this.osc.connect(depth);
+		depth.connect(this.hz).connect(this.ratio).connect(this.fm).connect(carrier.frequency);
+		depth.connect(half).connect(this.am);
+		clamp.connect(minusHalf).connect(this.am);
+		this.am.connect(this.level.gain);
+
+		this.sources = [this.osc, this.envSource, this.base];
+		for (const s of this.sources) s.start(t);
+		this.nodes = [
+			...this.sources,
+			this.envGain,
+			clamp,
+			depth,
+			this.hz,
+			this.ratio,
+			this.fm,
+			this.am,
+			half,
+			minusHalf
+		];
+	}
+
+	/** Applies changed settings to the sounding note. `cents` is the main oscillator's detune. */
+	update(m: Mod, cents: number, glideTo: (p: AudioParam, v: number, tc?: number) => void) {
+		if (this.osc.type !== m.wave) this.osc.type = m.wave;
+		glideTo(this.osc.detune, cents + m.pitch * 100);
+		glideTo(this.ratio.gain, fmRatio(m));
+		glideTo(this.base.offset, m.amount);
+		glideTo(this.envGain.gain, m.envAmount);
+		glideTo(this.fm.gain, m.on && m.type === 'fm' ? 1 : 0, SWITCH_S / 3);
+		glideTo(this.am.gain, m.on && m.type === 'am' ? 1 : 0, SWITCH_S / 3);
+	}
+}
+
+/** Pitch swing at 100% as a multiple of the note's frequency. */
+function fmRatio(m: Mod): number {
+	return FM_MAX_INDEX * Math.pow(2, m.pitch / 12);
+}
+
 class Voice {
 	release: number | null = null;
 	/** Context time after which it is silent. */
@@ -80,11 +198,18 @@ class Voice {
 	stopped = false;
 	ampEnv: Env;
 	filterEnv: Env;
+	modEnv: Env | null = null;
+	mod?: Modulator;
 	readonly sources: AudioScheduledSourceNode[] = [];
+	readonly pitched: Pitched[] = [];
 	readonly slotGains: GainNode[] = [];
 	osc?: OscillatorNode;
-	filter?: BiquadFilterNode;
-	filterAmount?: GainNode;
+	readonly mix: GainNode;
+	readonly filter: BiquadFilterNode;
+	readonly filterAmount: GainNode;
+	readonly filterEnvSource: ConstantSourceNode;
+	readonly wet: GainNode;
+	readonly dry: GainNode;
 	readonly amp: GainNode;
 	readonly vel: GainNode;
 	private readonly nodes: AudioNode[] = [];
@@ -101,61 +226,74 @@ class Voice {
 	) {
 		this.ampEnv = { ...ampEnv };
 		this.filterEnv = { ...f.env };
+		this.mix = new GainNode(ctx);
+		this.filter = new BiquadFilterNode(ctx, {
+			type: f.type,
+			frequency: f.cutoff,
+			Q: filterQ(f.type, f.res)
+		});
+		this.filterEnvSource = new ConstantSourceNode(ctx, { offset: 0 });
+		this.filterAmount = new GainNode(ctx, { gain: f.amount * ENV_OCTAVES * 1200 });
+		this.wet = new GainNode(ctx, { gain: f.on ? 1 : 0 });
+		this.dry = new GainNode(ctx, { gain: f.on ? 0 : 1 });
 		this.amp = new GainNode(ctx, { gain: 0 });
 		this.vel = new GainNode(ctx, { gain: velocityGain(velocity) });
+
+		this.filterEnvSource.connect(this.filterAmount).connect(this.filter.detune);
+		this.mix.connect(this.filter).connect(this.wet).connect(this.amp);
+		this.mix.connect(this.dry).connect(this.amp);
 		this.amp.connect(this.vel).connect(out);
-		this.nodes.push(this.amp, this.vel);
-		if (f.on) {
-			this.filter = new BiquadFilterNode(ctx, {
-				type: f.type,
-				frequency: f.cutoff,
-				Q: filterQ(f.type, f.res)
-			});
-			const env = new ConstantSourceNode(ctx, { offset: 0 });
-			this.filterAmount = new GainNode(ctx, { gain: f.amount * ENV_OCTAVES * 1200 });
-			env.connect(this.filterAmount).connect(this.filter.detune);
-			this.filter.connect(this.amp);
-			env.start(start);
-			this.sources.push(env);
-			this.nodes.push(this.filter, this.filterAmount, env);
-		}
-	}
-
-	/** Where sound sources connect. */
-	get input(): AudioNode {
-		return this.filter ?? this.amp;
-	}
-
-	private get filterEnvParam(): Param | null {
-		const env = this.sources.find((s) => s instanceof ConstantSourceNode) as
-			ConstantSourceNode | undefined;
-		return env ? env.offset : null;
+		this.filterEnvSource.start(start);
+		this.sources.push(this.filterEnvSource);
+		this.nodes.push(
+			this.mix,
+			this.filter,
+			this.filterEnvSource,
+			this.filterAmount,
+			this.wet,
+			this.dry,
+			this.amp,
+			this.vel
+		);
 	}
 
 	addSource(src: AudioScheduledSourceNode, via?: AudioNode) {
-		src.connect(via ?? this.input);
-		if (via) via.connect(this.input);
+		src.connect(via ?? this.mix);
+		if (via) via.connect(this.mix);
 		this.sources.push(src);
 		this.nodes.push(src);
 		if (via) this.nodes.push(via);
 	}
 
-	attack(t: number, fromZero: boolean, ampEnv: Env, filterEnv: Env) {
+	addModulator(mod: Modulator) {
+		this.mod = mod;
+		this.sources.push(...mod.sources);
+		this.nodes.push(...mod.nodes);
+		this.pitched.push(
+			{ param: mod.osc.frequency, value: midiToHz },
+			{ param: mod.hz.gain, value: midiToHz }
+		);
+	}
+
+	attack(t: number, fromZero: boolean, ampEnv: Env, filterEnv: Env, modEnv: Env | null) {
 		this.ampEnv = { ...ampEnv };
 		this.filterEnv = { ...filterEnv };
 		this.release = null;
 		this.end = Infinity;
 		envAttack(this.amp.gain, ampEnv, t, fromZero);
-		const fp = this.filterEnvParam;
-		if (fp) envAttack(fp, filterEnv, t, fromZero);
+		envAttack(this.filterEnvSource.offset, filterEnv, t, fromZero);
+		if (this.mod && modEnv) {
+			this.modEnv = { ...modEnv };
+			envAttack(this.mod.envSource.offset, modEnv, t, fromZero);
+		}
 	}
 
 	noteOff(t: number) {
 		if (this.release !== null) return;
 		this.release = t;
 		envRelease(this.amp.gain, this.ampEnv, t);
-		const fp = this.filterEnvParam;
-		if (fp) envRelease(fp, this.filterEnv, t);
+		envRelease(this.filterEnvSource.offset, this.filterEnv, t);
+		if (this.mod && this.modEnv) envRelease(this.mod.envSource.offset, this.modEnv, t);
 		this.end = t + Math.max(this.ampEnv.r, TIME_MIN) / 1000 + 0.03;
 		this.stopLater();
 	}
@@ -193,13 +331,15 @@ class Voice {
 		setTimeout(() => this.nodes.forEach((n) => n.disconnect()), 100);
 	}
 
+	/** Moves every pitched source to `key`, sliding over `glideMs` (instant at the minimum). */
 	glideTo(key: number, t: number, glideMs: number) {
 		this.key = key;
-		if (!this.osc) return;
-		const f = this.osc.frequency as Param;
-		hold(f, t);
-		if (glideMs > TIME_MIN * 1.5) f.exponentialRampToValueAtTime(midiToHz(key), t + glideMs / 1000);
-		else f.setValueAtTime(midiToHz(key), t);
+		for (const p of this.pitched) {
+			hold(p.param, t);
+			if (glideMs > TIME_MIN * 1.5)
+				p.param.exponentialRampToValueAtTime(p.value(key), t + glideMs / 1000);
+			else p.param.setValueAtTime(p.value(key), t);
+		}
 	}
 
 	alive(now: number): boolean {
@@ -207,16 +347,22 @@ class Voice {
 	}
 }
 
+interface MonoState {
+	held: { key: number; vel: number }[];
+	voice: Voice | null;
+}
+
 export class Engine {
 	private ctx: AudioContext | null = null;
 	private master!: GainNode;
 	private bus!: Record<SynthId, GainNode>;
+	private fx: FxChain | null = null;
 	private voices: Voice[] = [];
-	private mono: { held: { key: number; vel: number }[]; voice: Voice | null } = {
-		held: [],
-		voice: null
+	private mono: Record<SynthId, MonoState> = {
+		wave: { held: [], voice: null },
+		sampler: { held: [], voice: null }
 	};
-	private lastKey: number | null = null;
+	private lastKey: Record<SynthId, number | null> = { wave: null, sampler: null };
 	readonly samples: (LoadedSample | null)[] = [null, null, null];
 
 	constructor(public patch: Patch) {}
@@ -242,8 +388,10 @@ export class Engine {
 			wave: new GainNode(ctx, { gain: 0 }),
 			sampler: new GainNode(ctx, { gain: 0 })
 		};
-		this.bus.wave.connect(limiter);
-		this.bus.sampler.connect(limiter);
+		this.fx = new FxChain(ctx, this.patch.fx);
+		this.fx.output.connect(limiter);
+		this.bus.wave.connect(this.fx.input);
+		this.bus.sampler.connect(this.fx.input);
 		this.update();
 		return ctx;
 	}
@@ -252,28 +400,31 @@ export class Engine {
 		return this.ctx?.currentTime ?? 0;
 	}
 
-	/** Applies the patch's live values (levels, filter) to the output and to sounding notes. */
+	/** Applies the patch's live values (levels, filter, effects) to the output and to sounding notes. */
 	update() {
 		const ctx = this.ctx;
 		if (!ctx) return;
 		const p = this.patch;
 		const now = ctx.currentTime;
-		const glideTo = (param: AudioParam, v: number) => param.setTargetAtTime(v, now, 0.015);
+		const glideTo = (param: AudioParam, v: number, tc = 0.015) => param.setTargetAtTime(v, now, tc);
 		glideTo(this.master.gain, p.master);
 		// Headroom: the wave synth is loud and sums per voice.
 		glideTo(this.bus.wave.gain, p.wave.on ? p.wave.level * 0.35 : 0);
 		glideTo(this.bus.sampler.gain, p.sampler.on ? p.sampler.level : 0);
+		this.fx?.update(p.fx);
 		for (const v of this.voices) {
 			const f = p[v.synth].filter;
-			if (v.filter) {
-				if (v.filter.type !== f.type) v.filter.type = f.type;
-				glideTo(v.filter.frequency, f.cutoff);
-				glideTo(v.filter.Q, filterQ(f.type, f.res));
-				glideTo(v.filterAmount!.gain, f.amount * ENV_OCTAVES * 1200);
-			}
+			if (v.filter.type !== f.type) v.filter.type = f.type;
+			glideTo(v.filter.frequency, f.cutoff);
+			glideTo(v.filter.Q, filterQ(f.type, f.res));
+			glideTo(v.filterAmount.gain, f.amount * ENV_OCTAVES * 1200);
+			glideTo(v.wet.gain, f.on ? 1 : 0, SWITCH_S / 3);
+			glideTo(v.dry.gain, f.on ? 0 : 1, SWITCH_S / 3);
 			if (v.osc) {
 				if (v.osc.type !== p.wave.wave) v.osc.type = p.wave.wave;
-				glideTo(v.osc.detune, p.wave.octave * 1200 + p.wave.fine);
+				const cents = p.wave.octave * 1200 + p.wave.fine;
+				glideTo(v.osc.detune, cents);
+				v.mod?.update(p.wave.mod, cents, glideTo);
 			}
 			v.slotGains.forEach((g, i) => glideTo(g.gain, p.sampler.slots[i]?.level ?? 0));
 		}
@@ -303,30 +454,28 @@ export class Engine {
 		const ctx = this.context();
 		const at = Math.max(t ?? 0, ctx.currentTime);
 		this.prune(ctx.currentTime);
-		if (this.patch.wave.on) this.waveOn(key, vel, at);
-		if (this.patch.sampler.on) this.samplerOn(key, vel, at);
+		for (const id of SYNTHS)
+			if (this.patch[id].on && this.canSound(id)) this.synthOn(id, key, vel, at);
 	}
 
 	noteOff(key: number, t?: number) {
 		if (!this.ctx) return;
 		const at = Math.max(t ?? 0, this.ctx.currentTime);
-		this.waveOff(key, at);
-		for (const v of this.voices)
-			if (v.synth === 'sampler' && v.key === key && v.release === null) v.noteOff(at);
+		for (const id of SYNTHS) this.synthOff(id, key, at);
 	}
 
 	/** Releases everything (normal release tails). */
 	releaseAll(t?: number) {
 		if (!this.ctx) return;
 		const at = Math.max(t ?? 0, this.ctx.currentTime);
-		this.mono = { held: [], voice: null };
+		this.resetMono();
 		for (const v of this.voices) v.noteOff(at);
 	}
 
 	/** Silences everything at once, cancelling anything scheduled. */
 	panic() {
 		if (!this.ctx) return;
-		this.mono = { held: [], voice: null };
+		this.resetMono();
 		for (const v of this.voices) v.stop();
 		this.voices = [];
 	}
@@ -349,58 +498,54 @@ export class Engine {
 				start: v.start,
 				release: v.release,
 				amp: v.ampEnv,
-				filter: v.filterEnv
+				filter: v.filterEnv,
+				mod: v.modEnv
 			}));
 	}
 
-	// ---- wave synth ----
+	// ---- voicing (both synths) ----
 
-	private newWaveVoice(key: number, vel: number, t: number, glideFrom: number | null): Voice {
-		const ctx = this.ctx!;
-		const w = this.patch.wave;
-		const v = new Voice(ctx, 'wave', key, vel, t, w.filter, w.amp, this.bus.wave);
-		const osc = new OscillatorNode(ctx, {
-			type: w.wave,
-			frequency: midiToHz(glideFrom ?? key),
-			detune: w.octave * 1200 + w.fine
-		});
-		v.osc = osc;
-		v.addSource(osc);
-		osc.start(t);
-		if (glideFrom !== null && glideFrom !== key) v.glideTo(key, t, w.glide);
-		v.attack(t, true, w.amp, w.filter.env);
-		this.voices.push(v);
-		return v;
+	private resetMono() {
+		this.mono = { wave: { held: [], voice: null }, sampler: { held: [], voice: null } };
 	}
 
-	private waveOn(key: number, vel: number, t: number) {
-		const w = this.patch.wave;
-		const glideFrom = w.glide > TIME_MIN * 1.5 ? this.lastKey : null;
-		this.lastKey = key;
-		if (w.mono) {
-			const m = this.mono;
+	private modEnv(id: SynthId): Env | null {
+		return id === 'wave' ? this.patch.wave.mod.env : null;
+	}
+
+	private canSound(id: SynthId): boolean {
+		return id === 'wave' || this.patch.sampler.slots.some((s, i) => s.src && this.samples[i]);
+	}
+
+	private synthOn(id: SynthId, key: number, vel: number, t: number) {
+		const s = this.patch[id];
+		const glideFrom = s.glide > TIME_MIN * 1.5 ? this.lastKey[id] : null;
+		this.lastKey[id] = key;
+		if (s.mono) {
+			const m = this.mono[id];
 			const held = m.held.length > 0;
 			m.held = m.held.filter((h) => h.key !== key);
 			m.held.push({ key, vel });
 			const v = m.voice;
 			if (v && v.alive(t)) {
-				v.glideTo(key, t, w.glide);
+				v.glideTo(key, t, s.glide);
 				// Legato: a note played over a held one keeps the envelopes going.
-				if (!(w.legato && held && v.release === null)) v.attack(t, false, w.amp, w.filter.env);
+				if (!(s.legato && held && v.release === null))
+					v.attack(t, false, s.amp, s.filter.env, this.modEnv(id));
 				return;
 			}
-			m.voice = this.newWaveVoice(key, vel, t, glideFrom);
+			m.voice = this.newVoice(id, key, vel, t, glideFrom);
 			return;
 		}
 		for (const v of this.voices)
-			if (v.synth === 'wave' && v.key === key && v.release === null) v.noteOff(t);
-		this.steal('wave', Math.min(MAX_VOICES, Math.max(1, w.voices)), t);
-		this.newWaveVoice(key, vel, t, glideFrom);
+			if (v.synth === id && v.key === key && v.release === null) v.noteOff(t);
+		this.steal(id, Math.min(MAX_VOICES, Math.max(1, s.voices)), t);
+		this.newVoice(id, key, vel, t, glideFrom);
 	}
 
-	private waveOff(key: number, t: number) {
-		const w = this.patch.wave;
-		const m = this.mono;
+	private synthOff(id: SynthId, key: number, t: number) {
+		const s = this.patch[id];
+		const m = this.mono[id];
 		if (m.voice) {
 			const was = m.held.at(-1)?.key;
 			m.held = m.held.filter((h) => h.key !== key);
@@ -408,8 +553,9 @@ export class Engine {
 				const back = m.held.at(-1);
 				if (back) {
 					// Back to the note still held.
-					m.voice.glideTo(back.key, t, w.glide);
-					if (!w.legato) m.voice.attack(t, false, m.voice.ampEnv, m.voice.filterEnv);
+					m.voice.glideTo(back.key, t, s.glide);
+					if (!s.legato)
+						m.voice.attack(t, false, m.voice.ampEnv, m.voice.filterEnv, m.voice.modEnv);
 				} else {
 					m.voice.noteOff(t);
 					m.voice = null;
@@ -417,46 +563,65 @@ export class Engine {
 			}
 		}
 		for (const v of this.voices)
-			if (v.synth === 'wave' && v !== m.voice && v.key === key && v.release === null) v.noteOff(t);
+			if (v.synth === id && v !== m.voice && v.key === key && v.release === null) v.noteOff(t);
 	}
 
-	// ---- sampler ----
-
-	private samplerOn(key: number, vel: number, t: number) {
+	private newVoice(
+		id: SynthId,
+		key: number,
+		vel: number,
+		t: number,
+		glideFrom: number | null
+	): Voice {
 		const ctx = this.ctx!;
-		const s = this.patch.sampler;
-		if (!this.samples.some(Boolean)) return;
-		for (const v of this.voices)
-			if (v.synth === 'sampler' && v.key === key && v.release === null) v.noteOff(t);
-		this.steal('sampler', SAMPLER_VOICES, t);
-		const v = new Voice(ctx, 'sampler', key, vel, t, s.filter, s.amp, this.bus.sampler);
-		s.slots.forEach((slot, i) => {
-			const loaded = this.samples[i];
-			if (!loaded || !slot.src) return;
-			const src = new AudioBufferSourceNode(ctx, {
-				buffer: loaded.buffer,
-				playbackRate: Math.pow(2, (key - slot.root + slot.tune) / 12)
+		const s = this.patch[id];
+		const v = new Voice(ctx, id, key, vel, t, s.filter, s.amp, this.bus[id]);
+		const startKey = glideFrom ?? key;
+		if (id === 'wave') {
+			const w = this.patch.wave;
+			const cents = w.octave * 1200 + w.fine;
+			const osc = new OscillatorNode(ctx, {
+				type: w.wave,
+				frequency: midiToHz(startKey),
+				detune: cents
 			});
-			if (slot.loop && loaded.loop) {
-				src.loop = true;
-				src.loopStart = loaded.loop.start;
-				src.loopEnd = loaded.loop.end;
-			}
-			const g = new GainNode(ctx, { gain: slot.level });
-			v.slotGains[i] = g;
-			v.addSource(src, g);
-			src.start(t);
-		});
-		v.attack(t, true, s.amp, s.filter.env);
+			v.osc = osc;
+			v.pitched.push({ param: osc.frequency, value: midiToHz });
+			const mod = new Modulator(ctx, osc, startKey, cents, w.mod, t);
+			v.addModulator(mod);
+			v.addSource(osc, mod.level);
+			osc.start(t);
+		} else {
+			this.patch.sampler.slots.forEach((slot, i) => {
+				const loaded = this.samples[i];
+				if (!loaded || !slot.src) return;
+				const rate = (k: number) => Math.pow(2, (k - SAMPLE_CENTER + slot.tune) / 12);
+				const src = new AudioBufferSourceNode(ctx, {
+					buffer: loaded.buffer,
+					playbackRate: rate(startKey)
+				});
+				if (slot.loop && loaded.loop) {
+					src.loop = true;
+					src.loopStart = loaded.loop.start;
+					src.loopEnd = loaded.loop.end;
+				}
+				const g = new GainNode(ctx, { gain: slot.level });
+				v.slotGains[i] = g;
+				v.pitched.push({ param: src.playbackRate, value: rate });
+				v.addSource(src, g);
+				src.start(t, Math.min(1, Math.max(0, slot.start)) * loaded.buffer.duration);
+			});
+		}
+		if (startKey !== key) v.glideTo(key, t, s.glide);
+		v.attack(t, true, s.amp, s.filter.env, this.modEnv(id));
 		this.voices.push(v);
+		return v;
 	}
-
-	// ---- voices ----
 
 	/** Makes room for one more voice of `synth`, cutting the oldest (released ones first). */
 	private steal(synth: SynthId, limit: number, t: number) {
 		const mine = this.voices.filter(
-			(v) => v.synth === synth && v.alive(t) && v !== this.mono.voice
+			(v) => v.synth === synth && v.alive(t) && v !== this.mono[synth].voice
 		);
 		const excess = mine.length - (limit - 1);
 		if (excess <= 0) return;

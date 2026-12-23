@@ -26,7 +26,7 @@ await page.addInitScript(() => {
 	window.folder = dir('my-song');
 	window.showDirectoryPicker = async () => window.folder;
 });
-await page.goto(process.env.URL ?? 'http://localhost:5173');
+await page.goto(process.env.URL ?? 'http://localhost:5287');
 await page.waitForSelector('.cursor');
 const settle = () => page.waitForTimeout(300);
 const press = async (...keys) => {

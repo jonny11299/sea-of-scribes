@@ -4,9 +4,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { wav } from './wav.mjs';
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'sos-e2e-'));
-const el = await _electron.launch({ args: ['.', `--user-data-dir=${tmp}/profile`] });
+// Never the real library in the user's Music folder.
+const library = path.join(tmp, 'library');
+const el = await _electron.launch({
+	args: ['.', `--user-data-dir=${tmp}/profile`],
+	env: { ...process.env, SOS_LIBRARY: library }
+});
 const problems = [];
 try {
 	const page = await el.firstWindow();
@@ -47,6 +53,46 @@ try {
 	await page.waitForTimeout(500);
 	assert.equal((await fs.readFile(path.join(project, 'out.gp'))).subarray(0, 2).toString(), 'PK');
 	console.log('ok   exports .gp');
+
+	await page.getByRole('button', { name: 'Synth Engine' }).first().click();
+	const slot = page.locator('.slots .row').nth(1);
+	await slot.locator('input[type=file]').setInputFiles({ name: 'tone A3.wav', mimeType: 'audio/wav', buffer: wav() });
+	await slot.locator('.wave .peaks').waitFor();
+	const samples = path.join(library, 'samples/user');
+	assert.deepEqual(await fs.readdir(samples), ['tone A3.wav']);
+	assert.ok((await fs.readFile(path.join(samples, 'tone A3.wav'))).equals(wav()), 'an exact copy');
+	await page.evaluate((b) => window.host.libraryAddSample('tone A3.wav', new Uint8Array(b)), [...wav(31, 0.1)]);
+	assert.deepEqual((await fs.readdir(samples)).sort(), ['tone A3 2.wav', 'tone A3.wav'], 'never written over');
+	for (const bad of ['../out.wav', '/tmp/out.wav', '.hidden.wav', 'run.sh'])
+		assert.ok(await page.evaluate((f) => window.host.libraryAddSample(f, new Uint8Array(4)).then(() => false, () => true), bad), `refuses ${bad}`);
+
+	const card = page.getByRole('region', { name: 'Preset', exact: true });
+	await card.getByRole('button', { name: 'Save preset' }).click();
+	await card.getByLabel('Name').fill('Disk / Lead');
+	await card.getByLabel('Tags').fill('lead');
+	await card.getByRole('button', { name: 'Save', exact: true }).click();
+	await card.getByRole('button', { name: 'Disk / Lead' }).waitFor();
+	const presets = path.join(library, 'presets/user');
+	const preset = JSON.parse(await fs.readFile(path.join(presets, 'Disk _ Lead.json'), 'utf8'));
+	assert.deepEqual([preset.name, preset.tags, preset.patch.sampler.slots[1].src], ['Disk / Lead', ['lead'], 'lib:tone A3.wav']);
+
+	// Renamed by hand: picked up when the window gets the focus back.
+	await fs.rename(path.join(presets, 'Disk _ Lead.json'), path.join(presets, 'Renamed.json'));
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+	await card.getByRole('button', { name: 'Renamed' }).waitFor();
+
+	await el.evaluate(({ shell }) => {
+		globalThis.opened = [];
+		shell.openPath = async (p) => (globalThis.opened.push(p), '');
+	});
+	for (const b of await page.getByRole('button', { name: /Browse in/ }).all()) await b.click();
+	await page.waitForTimeout(300);
+	assert.deepEqual(await el.evaluate(() => globalThis.opened), [presets, samples]);
+
+	await menu('Save');
+	await page.waitForTimeout(500);
+	assert.ok((await fs.readFile(path.join(project, 'sounds/slot2-tone_A3.wav'))).equals(wav()), 'the song carries its samples');
+	console.log('ok   presets and samples are files in the library folders');
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/electron.png` });
 	assert.deepEqual(problems, []);
 	console.log('ok   no console errors');

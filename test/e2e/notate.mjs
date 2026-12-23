@@ -10,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
 const problems = [];
 page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
 page.on('pageerror', (e) => problems.push(e.message));
-await page.goto(process.env.URL ?? 'http://localhost:5173');
+await page.goto(process.env.URL ?? 'http://localhost:5287');
 await page.waitForSelector('.cursor');
 
 const state = () =>

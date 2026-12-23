@@ -8,10 +8,14 @@
 	import Routing from './Routing.svelte';
 	import SampleSlots from './SampleSlots.svelte';
 	import Keyboard from './Keyboard.svelte';
-	import { synth, changed, setEnv, linkEnv, applyPreset } from './synth.svelte';
+	import Effects from './Effects.svelte';
+	import PresetCard from './PresetCard.svelte';
+	import SampleBrowser from './SampleBrowser.svelte';
+	import { library } from './library.svelte';
+	import { onMount } from 'svelte';
+	import { synth, changed, setEnv, setModEnv, linkEnv } from './synth.svelte';
 	import { wavePath } from './shapes';
 	import {
-		PRESET_NAMES,
 		knobToTime,
 		timeToKnob,
 		knobToFreq,
@@ -20,13 +24,17 @@
 		formatFreq,
 		formatPercent,
 		MAX_VOICES,
+		MOD_PITCH_RANGE,
 		TIME_MIN,
 		type SynthId,
 		type Wave,
-		type FilterType
+		type FilterType,
+		type ModType
 	} from '../../audio/patch';
 
 	const p = $derived(synth.patch);
+
+	onMount(() => void library.refresh());
 
 	const WAVES: { id: Wave; label: string }[] = [
 		{ id: 'sine', label: 'Sine' },
@@ -38,6 +46,11 @@
 		{ id: 'lowpass', label: 'LP', title: 'Low-pass' },
 		{ id: 'highpass', label: 'HP', title: 'High-pass' },
 		{ id: 'bandpass', label: 'BP', title: 'Band-pass' }
+	];
+
+	const MODS: { id: ModType; label: string; title: string }[] = [
+		{ id: 'fm', label: 'FM', title: "Frequency modulation: bends the oscillator's pitch" },
+		{ id: 'am', label: 'AM', title: "Amplitude modulation: moves the oscillator's level" }
 	];
 
 	const round = (ms: number) => (ms < 10 ? Math.round(ms * 10) / 10 : Math.round(ms));
@@ -74,6 +87,105 @@
 	</header>
 {/snippet}
 
+{#snippet waveButtons(value: Wave, label: string, pick: (w: Wave) => void)}
+	<div class="waves" role="group" aria-label={label}>
+		{#each WAVES as wv (wv.id)}
+			<button aria-pressed={value === wv.id} onclick={() => pick(wv.id)}>
+				<svg viewBox="0 0 28 14" aria-hidden="true">
+					<path d={wavePath(wv.id, 1, 1, 26, 12)} />
+				</svg>
+				{wv.label}
+			</button>
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet modBox()}
+	{@const m = p.wave.mod}
+	<fieldset class="box mod">
+		<legend>
+			<label>
+				<input
+					type="checkbox"
+					checked={m.on}
+					onchange={(e) => {
+						m.on = e.currentTarget.checked;
+						changed();
+					}}
+				/>
+				Modulator
+			</label>
+		</legend>
+		<div
+			class="filter-controls"
+			class:inactive={!m.on}
+			title={m.on ? '' : 'Modulator off: set it up here, then switch it on'}
+		>
+			<div class="seg" role="group" aria-label="Modulation type">
+				{#each MODS as t (t.id)}
+					<button
+						aria-pressed={m.type === t.id}
+						title={t.title}
+						onclick={() => {
+							m.type = t.id;
+							changed();
+						}}
+					>
+						{t.label}
+					</button>
+				{/each}
+			</div>
+			{@render waveButtons(m.wave, 'Modulator waveform', (w) => {
+				m.wave = w;
+				changed();
+			})}
+			<div class="knobrow">
+				<Knob
+					label="Pitch"
+					title="The modulator's pitch, in semitones from the oscillator"
+					value={m.pitch}
+					bipolar
+					toPos={(v) => (v + MOD_PITCH_RANGE) / (2 * MOD_PITCH_RANGE)}
+					fromPos={(q) => Math.round((q * 2 - 1) * MOD_PITCH_RANGE)}
+					format={(v) => `${v > 0 ? '+' : ''}${v} st`}
+					reset={0}
+					onchange={(v) => {
+						m.pitch = v;
+						changed();
+					}}
+				/>
+				<Knob
+					label="Amount"
+					title="Modulation that is always there"
+					value={m.amount}
+					format={(v) => formatPercent(v)}
+					fromPos={(q) => Math.round(q * 100) / 100}
+					reset={0}
+					onchange={(v) => {
+						m.amount = v;
+						changed();
+					}}
+				/>
+				<Knob
+					label="Env amt"
+					title="How much the mod envelope adds to the amount (or takes away, below zero)"
+					value={m.envAmount}
+					bipolar
+					toPos={(v) => (v + 1) / 2}
+					fromPos={(q) => Math.round((q * 2 - 1) * 100) / 100}
+					format={(v) => formatPercent(v, true)}
+					reset={0}
+					onchange={(v) => {
+						m.envAmount = v;
+						changed();
+					}}
+				/>
+			</div>
+		</div>
+		<EnvelopeView env={m.env} synth="wave" kind="mod" dim={!m.on} onedit={setModEnv} />
+	</fieldset>
+{/snippet}
+
 {#snippet filterBox(id: SynthId)}
 	{@const f = p[id].filter}
 	<fieldset class="box">
@@ -90,59 +202,123 @@
 				Filter
 			</label>
 		</legend>
-		<div class="seg" role="group" aria-label="Filter type">
-			{#each FILTERS as t (t.id)}
-				<button
-					aria-pressed={f.type === t.id}
-					title={t.title}
-					disabled={!f.on}
-					onclick={() => {
-						f.type = t.id;
+		<div
+			class="filter-controls"
+			class:inactive={!f.on}
+			title={f.on ? '' : 'Filter off: set it up here, then switch it on'}
+		>
+			<div class="seg" role="group" aria-label="Filter type">
+				{#each FILTERS as t (t.id)}
+					<button
+						aria-pressed={f.type === t.id}
+						title={t.title}
+						onclick={() => {
+							f.type = t.id;
+							changed();
+						}}
+					>
+						{t.label}
+					</button>
+				{/each}
+			</div>
+			<div class="knobrow">
+				<Knob
+					label="Cutoff"
+					value={f.cutoff}
+					toPos={freqToKnob}
+					fromPos={(q) => Math.round(knobToFreq(q))}
+					format={formatFreq}
+					reset={20000}
+					onchange={(v) => {
+						f.cutoff = v;
 						changed();
 					}}
-				>
-					{t.label}
-				</button>
-			{/each}
+				/>
+				<Knob
+					label="Res"
+					value={f.res}
+					format={(v) => formatPercent(v)}
+					fromPos={(q) => Math.round(q * 100) / 100}
+					reset={0.1}
+					onchange={(v) => {
+						f.res = v;
+						changed();
+					}}
+				/>
+				<Knob
+					label="Env amt"
+					title="How far the filter envelope moves the cutoff (100% = 7 octaves up)"
+					value={f.amount}
+					bipolar
+					toPos={(v) => (v + 1) / 2}
+					fromPos={(q) => Math.round((q * 2 - 1) * 100) / 100}
+					format={(v) => formatPercent(v, true)}
+					reset={0}
+					onchange={(v) => {
+						f.amount = v;
+						changed();
+					}}
+				/>
+			</div>
+		</div>
+	</fieldset>
+{/snippet}
+
+{#snippet voicing(id: SynthId)}
+	<fieldset class="box">
+		<legend>Voicing</legend>
+		<div class="checks">
+			<label title="One note at a time">
+				<input
+					type="checkbox"
+					checked={p[id].mono}
+					onchange={(e) => {
+						p[id].mono = e.currentTarget.checked;
+						changed();
+					}}
+				/>
+				Mono
+			</label>
+			<label
+				title="Mono: a note played while another is held glides there without restarting the envelopes"
+			>
+				<input
+					type="checkbox"
+					checked={p[id].legato}
+					disabled={!p[id].mono}
+					onchange={(e) => {
+						p[id].legato = e.currentTarget.checked;
+						changed();
+					}}
+				/>
+				Legato
+			</label>
 		</div>
 		<div class="knobrow">
 			<Knob
-				label="Cutoff"
-				value={f.cutoff}
-				toPos={freqToKnob}
-				fromPos={(q) => Math.round(knobToFreq(q))}
-				format={formatFreq}
-				reset={20000}
-				disabled={!f.on}
+				label="Voices"
+				title="Most notes at once (poly)"
+				value={p[id].mono ? 1 : p[id].voices}
+				toPos={(v) => (v - 1) / (MAX_VOICES - 1)}
+				fromPos={(q) => Math.round(1 + q * (MAX_VOICES - 1))}
+				format={(v) => (p[id].mono ? 'Mono' : String(v))}
+				reset={8}
+				disabled={p[id].mono}
 				onchange={(v) => {
-					f.cutoff = v;
+					p[id].voices = v;
 					changed();
 				}}
 			/>
 			<Knob
-				label="Res"
-				value={f.res}
-				format={(v) => formatPercent(v)}
-				fromPos={(q) => Math.round(q * 100) / 100}
-				reset={0.1}
-				disabled={!f.on}
+				label="Glide"
+				title="Time to slide from one note's pitch to the next"
+				value={p[id].glide}
+				toPos={timeToKnob}
+				fromPos={(q) => round(knobToTime(q))}
+				format={glideFormat}
+				reset={TIME_MIN}
 				onchange={(v) => {
-					f.res = v;
-					changed();
-				}}
-			/>
-			<Knob
-				label="Env amt"
-				title="How far the filter envelope moves the cutoff (100% = 7 octaves up)"
-				value={f.amount}
-				bipolar
-				toPos={(v) => (v + 1) / 2}
-				fromPos={(q) => Math.round((q * 2 - 1) * 100) / 100}
-				format={(v) => formatPercent(v, true)}
-				reset={0}
-				disabled={!f.on}
-				onchange={(v) => {
-					f.amount = v;
+					p[id].glide = v;
 					changed();
 				}}
 			/>
@@ -157,7 +333,7 @@
 			synth={id}
 			kind="filter"
 			linked={p.link.filter}
-			disabled={!p[id].filter.on}
+			dim={!p[id].filter.on}
 			onedit={(c) => setEnv(id, 'filter', c)}
 			onlink={() => linkEnv(id, 'filter')}
 		/>
@@ -172,18 +348,13 @@
 	</div>
 {/snippet}
 
+<svelte:window onfocus={() => library.refresh()} />
+
 <div class="synth-page">
+	<PresetCard />
+
 	<header class="top">
 		<h1>Synth Engine</h1>
-		<div class="presets" role="group" aria-label="Presets">
-			<span class="mute">Presets</span>
-			{#each PRESET_NAMES as name (name)}
-				<button aria-pressed={p.preset === name} onclick={() => applyPreset(name)}>{name}</button>
-			{/each}
-			{#if p.edited}<span class="mute edited" title="Changed since the preset was loaded">
-					{p.preset} · edited
-				</span>{/if}
-		</div>
 		<div class="engine" role="group" aria-label="What plays the score">
 			<span class="mute">Score plays through</span>
 			<button
@@ -227,22 +398,10 @@
 			<div class="col">
 				<fieldset class="box">
 					<legend>Oscillator</legend>
-					<div class="waves" role="group" aria-label="Waveform">
-						{#each WAVES as wv (wv.id)}
-							<button
-								aria-pressed={p.wave.wave === wv.id}
-								onclick={() => {
-									p.wave.wave = wv.id;
-									changed();
-								}}
-							>
-								<svg viewBox="0 0 28 14" aria-hidden="true">
-									<path d={wavePath(wv.id, 1, 1, 26, 12)} />
-								</svg>
-								{wv.label}
-							</button>
-						{/each}
-					</div>
+					{@render waveButtons(p.wave.wave, 'Waveform', (w) => {
+						p.wave.wave = w;
+						changed();
+					})}
 					<div class="knobrow">
 						<Knob
 							label="Octave"
@@ -272,68 +431,11 @@
 						/>
 					</div>
 				</fieldset>
-				<fieldset class="box">
-					<legend>Voicing</legend>
-					<div class="checks">
-						<label title="One note at a time">
-							<input
-								type="checkbox"
-								checked={p.wave.mono}
-								onchange={(e) => {
-									p.wave.mono = e.currentTarget.checked;
-									changed();
-								}}
-							/>
-							Mono
-						</label>
-						<label
-							title="Mono: a note played while another is held glides there without restarting the envelopes"
-						>
-							<input
-								type="checkbox"
-								checked={p.wave.legato}
-								disabled={!p.wave.mono}
-								onchange={(e) => {
-									p.wave.legato = e.currentTarget.checked;
-									changed();
-								}}
-							/>
-							Legato
-						</label>
-					</div>
-					<div class="knobrow">
-						<Knob
-							label="Voices"
-							title="Most notes at once (poly)"
-							value={p.wave.mono ? 1 : p.wave.voices}
-							toPos={(v) => (v - 1) / (MAX_VOICES - 1)}
-							fromPos={(q) => Math.round(1 + q * (MAX_VOICES - 1))}
-							format={(v) => (p.wave.mono ? 'Mono' : String(v))}
-							reset={8}
-							disabled={p.wave.mono}
-							onchange={(v) => {
-								p.wave.voices = v;
-								changed();
-							}}
-						/>
-						<Knob
-							label="Glide"
-							title="Time to slide from one note's pitch to the next"
-							value={p.wave.glide}
-							toPos={timeToKnob}
-							fromPos={(q) => round(knobToTime(q))}
-							format={glideFormat}
-							reset={TIME_MIN}
-							onchange={(v) => {
-								p.wave.glide = v;
-								changed();
-							}}
-						/>
-					</div>
-				</fieldset>
+				{@render voicing('wave')}
 			</div>
 			{@render filterBox('wave')}
 			{@render envelopes('wave')}
+			{@render modBox()}
 		</div>
 	</section>
 
@@ -341,14 +443,22 @@
 		{@render power('sampler', 'Sampler')}
 		<Routing id="sampler" />
 		<div class="body sampler">
-			<fieldset class="box">
-				<legend>Samples</legend>
-				<SampleSlots />
-			</fieldset>
-			{@render filterBox('sampler')}
+			<div class="col">
+				<fieldset class="box">
+					<legend>Slots</legend>
+					<SampleSlots />
+				</fieldset>
+				<SampleBrowser />
+			</div>
+			<div class="col">
+				{@render filterBox('sampler')}
+				{@render voicing('sampler')}
+			</div>
 			{@render envelopes('sampler')}
 		</div>
 	</section>
+
+	<Effects />
 </div>
 
 <style>
@@ -366,7 +476,6 @@
 		align-items: center;
 		gap: var(--space-s);
 	}
-	.presets,
 	.engine {
 		display: flex;
 		flex-wrap: wrap;
@@ -375,9 +484,6 @@
 	}
 	.engine {
 		margin-left: auto;
-	}
-	.edited {
-		font-style: italic;
 	}
 	.panel {
 		display: grid;
@@ -428,7 +534,7 @@
 			grid-column: 1 / -1;
 			grid-template-columns: 1fr 1fr;
 		}
-		.body.sampler .box:first-child {
+		.body.sampler .col:first-child {
 			grid-column: 1 / -1;
 		}
 	}
@@ -468,6 +574,16 @@
 		display: grid;
 		gap: var(--space-s);
 	}
+	.mod {
+		grid-column: 1 / -1;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--space-s);
+	}
+	@media (max-width: 50em) {
+		.mod {
+			grid-template-columns: 1fr;
+		}
+	}
 	.knobrow {
 		display: flex;
 		flex-wrap: wrap;
@@ -502,6 +618,18 @@
 		color: var(--glow);
 		border-color: var(--glow);
 		box-shadow: inset 0 0 0.6em color-mix(in srgb, var(--glow) 35%, transparent);
+	}
+	.filter-controls {
+		display: grid;
+		gap: var(--space-2xs);
+		transition: opacity 0.15s;
+	}
+	.filter-controls.inactive {
+		opacity: 0.5;
+	}
+	.filter-controls.inactive:hover,
+	.filter-controls.inactive:focus-within {
+		opacity: 0.8;
 	}
 	.checks {
 		display: flex;

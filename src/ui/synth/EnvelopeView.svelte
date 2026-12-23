@@ -4,7 +4,6 @@
 	 * sounding note. Attack, decay and release each get a segment as wide as their knob is turned, so dragging a
 	 * point and turning its knob feel the same.
 	 */
-	import { onMount } from 'svelte';
 	import Knob from './Knob.svelte';
 	import {
 		knobToTime,
@@ -14,28 +13,32 @@
 		envHeldLevel,
 		envReleaseLevel,
 		ENV_CURVE,
+		DEFAULT_RELEASE,
 		type Env,
 		type EnvKind,
 		type SynthId
 	} from '../../audio/patch';
 	import { engine } from './synth.svelte';
+	import { app } from '../state.svelte';
 
 	let {
 		env,
 		synth: synthId,
 		kind,
-		linked,
-		disabled = false,
+		linked = false,
+		dim = false,
 		onedit,
 		onlink
 	}: {
 		env: Env;
 		synth: SynthId;
-		kind: EnvKind;
-		linked: boolean;
-		disabled?: boolean;
+		kind: EnvKind | 'mod';
+		linked?: boolean;
+		/** Drawn faded (its filter or modulator is off) but still editable. */
+		dim?: boolean;
 		onedit: (change: Partial<Env>) => void;
-		onlink: () => void;
+		/** Left out for an envelope with nothing to link to: no link button. */
+		onlink?: () => void;
 	} = $props();
 
 	let w = $state(300);
@@ -82,7 +85,7 @@
 		return { x: e.clientX - r.left, y: e.clientY - r.top };
 	}
 	function down(e: PointerEvent) {
-		if (disabled || e.button !== 0) return;
+		if (e.button !== 0) return;
 		const p = local(e);
 		const handles = [
 			{ id: 'a' as const, x: g.xA, y: y(1) },
@@ -122,7 +125,9 @@
 
 	// ---- live dots ----
 	let dots = $state<{ x: number; y: number }[]>([]);
-	onMount(() => {
+	// Only runs while Animations is on, and only changes state from inside the frame.
+	$effect(() => {
+		if (!app.settings.animations) return;
 		let raf = 0;
 		const frame = () => {
 			raf = requestAnimationFrame(frame);
@@ -134,7 +139,8 @@
 			}
 			const out: { x: number; y: number }[] = [];
 			for (const v of views) {
-				const e = kind === 'amp' ? v.amp : v.filter;
+				const e = v[kind];
+				if (!e) continue;
 				const { xA, xD, xS, xR } = g;
 				const held = (Math.min(now, v.release ?? now) - v.start) * 1000;
 				if (held < 0) continue;
@@ -157,10 +163,14 @@
 			dots = out;
 		};
 		raf = requestAnimationFrame(frame);
-		return () => cancelAnimationFrame(raf);
+		return () => {
+			cancelAnimationFrame(raf);
+			dots = [];
+		};
 	});
 
-	const title = $derived(kind === 'amp' ? 'Amp envelope' : 'Filter envelope');
+	const TITLES = { amp: 'Amp envelope', filter: 'Filter envelope', mod: 'Mod envelope' };
+	const title = $derived(TITLES[kind]);
 	const linkWord = $derived(kind === 'amp' ? 'amp' : 'filter');
 	const timeKnob = {
 		toPos: timeToKnob,
@@ -169,26 +179,28 @@
 	};
 </script>
 
-<div class="env" class:disabled>
+<div class="env" class:dim>
 	<div class="head">
 		<span class="title">{title}</span>
-		<button
-			class="link"
-			class:on={linked}
-			onclick={onlink}
-			title={linked
-				? `Linked: edits here also change the other synth's ${linkWord} envelope`
-				: `Link: the other synth's ${linkWord} envelope snaps to this one`}
-		>
-			<svg viewBox="0 0 16 10" aria-hidden="true">
-				<path
-					d={linked
-						? 'M5 2 H3 a3 3 0 0 0 0 6 H5 M11 2 h2 a3 3 0 0 1 0 6 h-2 M5 5 h6'
-						: 'M5 2 H3 a3 3 0 0 0 0 6 H5 M11 2 h2 a3 3 0 0 1 0 6 h-2'}
-				/>
-			</svg>
-			{linked ? `Unlink ${linkWord}` : `Link ${linkWord}`}
-		</button>
+		{#if onlink}
+			<button
+				class="link"
+				class:on={linked}
+				onclick={onlink}
+				title={linked
+					? `Linked: edits here also change the other synth's ${linkWord} envelope`
+					: `Link: the other synth's ${linkWord} envelope snaps to this one`}
+			>
+				<svg viewBox="0 0 16 10" aria-hidden="true">
+					<path
+						d={linked
+							? 'M5 2 H3 a3 3 0 0 0 0 6 H5 M11 2 h2 a3 3 0 0 1 0 6 h-2 M5 5 h6'
+							: 'M5 2 H3 a3 3 0 0 0 0 6 H5 M11 2 h2 a3 3 0 0 1 0 6 h-2'}
+					/>
+				</svg>
+				{linked ? `Unlink ${linkWord}` : `Link ${linkWord}`}
+			</button>
+		{/if}
 	</div>
 	<div class="screen" bind:clientWidth={w} bind:clientHeight={h}>
 		<svg
@@ -235,7 +247,6 @@
 			value={env.a}
 			{...timeKnob}
 			reset={5}
-			{disabled}
 			onchange={(v) => onedit({ a: v })}
 		/>
 		<Knob
@@ -244,7 +255,6 @@
 			value={env.d}
 			{...timeKnob}
 			reset={300}
-			{disabled}
 			onchange={(v) => onedit({ d: v })}
 		/>
 		<Knob
@@ -254,7 +264,6 @@
 			format={(v) => formatPercent(v)}
 			fromPos={(p) => Math.round(p * 100) / 100}
 			reset={0.8}
-			{disabled}
 			onchange={(v) => onedit({ s: v })}
 		/>
 		<Knob
@@ -262,8 +271,7 @@
 			label="Release"
 			value={env.r}
 			{...timeKnob}
-			reset={250}
-			{disabled}
+			reset={DEFAULT_RELEASE}
 			onchange={(v) => onedit({ r: v })}
 		/>
 	</div>
@@ -275,7 +283,7 @@
 		gap: var(--space-3xs);
 		min-width: 0;
 	}
-	.disabled .screen {
+	.dim .screen {
 		opacity: 0.45;
 	}
 	.head {
@@ -315,7 +323,7 @@
 		border: var(--hair) solid var(--screen-edge);
 		border-radius: 0.3em;
 		overflow: hidden;
-		box-shadow: inset 0 0 1.2em rgb(0 0 0 / 0.6);
+		box-shadow: inset 0 0 1.2em var(--screen-shadow);
 	}
 	svg {
 		display: block;

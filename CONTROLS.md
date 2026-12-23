@@ -100,3 +100,22 @@ Running list of every control, in the order it was built. Format: key / click / 
 - ⏻ power and Level — Synth Engine, each synth's header — turn the waveform synth or sampler on/off and set its level — synth step
 - Load / × / drop a file on a slot — Synth Engine › Sampler — load or empty one of three sample slots (AIFF, WAV, MP3, FLAC, OGG) — synth step
 - Keyboard strip (click or drag) — Synth Engine — try the sound, E2–E5 — synth step
+- Filter controls while the filter is off — Synth Engine — still editable (dimmed); ticking Filter applies them at once, also to notes already sounding — synth pass 2
+- Voicing box (Voices, Mono, Legato, Glide) — Synth Engine › Sampler — the sampler's own voicing, as on the waveform synth — synth pass 2
+- Save / Open — top bar — now also save and load the song's sound (synth.json and sounds/) — synth pass 2
+- Sample slot Tune knob: semitones from the sample's own pitch, set from a note in the file name on load (Root knob removed) — Synth Engine — load or retune a sample — synth pass 3
+- Modulator checkbox, FM / AM, Sine / Tri / Saw / Square, and knobs Pitch (±24 st), Amount, Env amt — Synth Engine › Waveform Synth — modulate the oscillator before the filter; editable while off — modulator
+- Mod envelope: same points and knobs as the other envelopes, no link button — Synth Engine › Waveform Synth — how the modulation changes over a note — modulator
+- ⏻ on Pedal, Saturator and EQ — Synth Engine › Effects — turn each effect on or off (grey while off, still editable) — effects
+- Overdrive / Distortion / Fuzz; Gain, Bass, Mid, Treble, Output, Mix; Mid at 500 Hz / 1 kHz / 2 kHz; Sub — Synth Engine › Effects › Pedal — effects
+- Curve buttons (Tube, Soft clip, Hard clip, Diode, Lin fold, Sine fold, Rectify, Crush); Drive, Output, Mix; Soft clip out; Filter Off / Pre / Post, LP / BP / HP, Freq, Res; Color with Freq, Width, Depth — Synth Engine › Effects › Saturator — effects
+- EQ curve: drag a numbered point (frequency and gain), scroll over a mid point (Q), double-click a point (gain to 0); the same as knobs below — Synth Engine › Effects › EQ — effects
+- Start knob — Synth Engine › Sampler, each slot — where in the sample notes begin, shown as a line on the waveform; Loop now sits under Load — sample start
+- Volume knob, far right (±12 dB, default 0) — Synth Engine › Effects › Pedal and Saturator — level of the whole effect, after Mix — effects volume
+- Preset card: Browser (Default / User), Recently used, search by name or tag, click a preset to load it — Synth Engine, top (moved from beside the title) — presets and samples
+- Save preset…: name and comma-separated tags, Enter saves; Replace when the name is taken — Synth Engine › Preset — presets and samples
+- Browse in Finder / Explorer — Synth Engine › Preset, and Sampler › Samples — opens the user folder (desktop app) — presets and samples
+- Samples box: User / Default / Recent; drag a sample onto a slot or press 1, 2 or 3; drop audio files on the box to keep them — Synth Engine › Sampler — presets and samples
+- Load or drop a file on a slot — Synth Engine › Sampler — now also copies the file to the user samples — presets and samples
+- Animations checkbox — Settings › Appearance — moving displays, transitions and gliding playhead, off by default — animations
+- Opening a preset over unsaved changes asks: Cancel (or Esc) keeps the current sound, Don't save opens the preset, Save first opens the save form and then the preset — Synth Engine › Preset — unsaved preset dialog

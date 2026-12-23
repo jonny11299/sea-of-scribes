@@ -57,7 +57,7 @@ await page.addInitScript(() => {
 	window.saved = files;
 	window.showDirectoryPicker = async () => folder('takes-song');
 });
-await page.goto(process.env.URL ?? 'http://localhost:5173');
+await page.goto(process.env.URL ?? 'http://localhost:5287');
 await page.waitForSelector('.cursor');
 const settle = (ms = 300) => page.waitForTimeout(ms);
 const button = async (name) => { await page.getByRole('button', { name, exact: true }).click(); await settle(); };
@@ -168,7 +168,8 @@ try {
 		await button('Save');
 		const names = await page.evaluate(() => Object.keys(window.saved));
 		assert.ok(names.includes('score.xml'));
-		assert.equal(names.length, 4, names.join());
+		assert.ok(names.includes('synth.json'), 'the song keeps its sound');
+		assert.equal(names.length, 5, names.join());
 	});
 	await check('MIDI logger and calibration', async () => {
 		await button('Settings');

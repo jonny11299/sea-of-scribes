@@ -39,6 +39,8 @@ export interface Settings {
 	showAdditiveTime: boolean;
 	/** Sound notes as they are placed or moved. */
 	soundOnEdit: boolean;
+	/** Moving displays, transitions and a gliding playhead. Off, nothing redraws just to move. */
+	animations: boolean;
 }
 
 export const ZOOMS = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -63,7 +65,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	velocity: DEFAULT_VELOCITY,
 	customTunings: [],
 	showAdditiveTime: false,
-	soundOnEdit: true
+	soundOnEdit: true,
+	animations: false
 };
 
 const KEY = 'sos.settings.v1';
@@ -128,6 +131,7 @@ export function saveSettings() {
 	current.settings.groupSize = app.settings.groupSize;
 	current.settings.maxFret = app.settings.maxFret;
 	document.documentElement.dataset.theme = app.settings.theme;
+	document.documentElement.dataset.animations = app.settings.animations ? 'on' : 'off';
 	app.rev++;
 }
 

@@ -53,6 +53,14 @@
 		r.barNumberColor = cssColor('--text-mute');
 	}
 
+	/** Off: the playhead steps from beat to beat and the page jumps to follow it. */
+	function applyAnimations(s: alphaTab.Settings) {
+		const on = app.settings.animations;
+		s.player.enableAnimatedBeatCursor = on;
+		s.player.nativeBrowserSmoothScroll = on;
+		s.player.scrollSpeed = on ? 300 : 0;
+	}
+
 	onMount(() => {
 		const s = new alphaTab.Settings();
 		s.core.fontDirectory = new URL('font/', document.baseURI).href;
@@ -69,6 +77,7 @@
 		s.player.enableCursor = true;
 		s.player.enableSeekToClick = false;
 		s.player.enablePlaybackRangeSelection = false;
+		applyAnimations(s);
 		applyTheme(s);
 		api = new alphaTab.AlphaTabApi(host, s);
 		player.attach(api, startTick);
@@ -104,6 +113,7 @@
 				});
 				app.warnings = result.warnings;
 				applyTheme(api.settings);
+				applyAnimations(api.settings);
 				api.settings.display.scale = app.settings.zoom;
 				api.updateSettings();
 				api.renderScore(result.score, [0]);
@@ -119,7 +129,7 @@
 	let lastKey = '';
 	$effect(() => {
 		void app.rev;
-		const key = `${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}`;
+		const key = `${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}|${app.settings.animations}`;
 		const xml = app.previewOn ? '' : editor().toXml();
 		if (xml !== lastXml || key !== lastKey) {
 			lastXml = xml;
@@ -252,7 +262,7 @@
 			const top = cursorRect.y + offset;
 			const bottom = top + cursorRect.h;
 			if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight)
-				scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3), behavior: 'smooth' });
+				scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3), behavior: app.settings.animations ? 'smooth' : 'auto' });
 		}
 	}
 

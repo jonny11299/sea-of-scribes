@@ -127,12 +127,15 @@ function extended80(v: DataView, at: number): number {
 	return sign * (hi * Math.pow(2, expon - 16383 - 31) + lo * Math.pow(2, expon - 16383 - 63));
 }
 
-/** A root note from a file name like "GrandPiano C3 f" (Ableton's naming: C3 = MIDI 60). */
+/**
+ * A root note from a file name like "GrandPiano C3 f", "Bass_F#1" or "Pad Bb2" (Ableton's naming:
+ * C3 = MIDI 60). The note must stand apart from a word: "Bass3" or "Track01" name no note.
+ */
 export function rootFromName(name: string): number | undefined {
-	const m = /(?:^|[^A-Za-z])([A-Ga-g])(#|b)?(-?\d)(?![\d])/.exec(name);
+	const m = /(?:^|[^A-Za-z0-9#♯♭])([A-Ga-g])(#|♯|b|♭)?(-?\d)(?!\d)/.exec(name);
 	if (!m) return undefined;
 	const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase() as 'c'];
-	const alter = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
+	const alter = m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0;
 	return (parseInt(m[3], 10) + 2) * 12 + base + alter;
 }
 

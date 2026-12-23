@@ -5,10 +5,19 @@ contextBridge.exposeInMainWorld('host', {
 	chooseOpenProject: () => ipcRenderer.invoke('project:choose-open'),
 	readProject: (dir: string) => ipcRenderer.invoke('project:read', dir),
 	chooseSaveFolder: () => ipcRenderer.invoke('project:choose-save'),
-	writeProject: (dir: string, score: string, takes: { id: string; text: string }[]) =>
-		ipcRenderer.invoke('project:write', dir, score, takes),
+	writeProject: (
+		dir: string,
+		score: string,
+		takes: { id: string; text: string }[],
+		sound?: { json: string; files: { name: string; bytes: Uint8Array }[] }
+	) => ipcRenderer.invoke('project:write', dir, score, takes, sound),
 	writeTake: (dir: string, id: string, text: string) => ipcRenderer.invoke('take:write', dir, id, text),
 	saveGp: (bytes: Uint8Array, defaultName: string) => ipcRenderer.invoke('gp:save', bytes, defaultName),
+	libraryList: (kind: string) => ipcRenderer.invoke('library:list', kind),
+	libraryRead: (kind: string, file: string) => ipcRenderer.invoke('library:read', kind, file),
+	librarySavePreset: (file: string, bytes: Uint8Array) => ipcRenderer.invoke('library:save-preset', file, bytes),
+	libraryAddSample: (file: string, bytes: Uint8Array) => ipcRenderer.invoke('library:add-sample', file, bytes),
+	libraryOpen: (kind: string) => ipcRenderer.invoke('library:open', kind),
 	confirmDiscard: (message: string) => ipcRenderer.invoke('app:confirm-discard', message),
 	closeNow: () => ipcRenderer.send('app:close-now'),
 	onMenu: (fn: (action: string) => void) => {

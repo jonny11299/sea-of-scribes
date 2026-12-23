@@ -1,14 +1,23 @@
 /**
- * Loading sampler slots: the built-in piano, or a file the user picks. User files are kept in IndexedDB (by
- * slot) so they're still loaded next time the app opens.
+ * Loading sampler slots: samples that ship with the app, and files from an opened song, which are kept in
+ * IndexedDB by slot (`user:<slot>`) while it is open. The user's own library is in ui/synth/library.ts.
  */
-import pianoUrl from '../../samples/audio/piano-simple/GrandPiano C3 f.aif?url';
-import { isAiff, parseAiff, rootFromName, type DecodedSample } from './aiff';
+import { isAiff, parseAiff, type DecodedSample } from './aiff';
 import { audio } from './context';
 
-export const BUILTIN: Record<string, { url: string; name: string }> = {
-	'builtin:piano': { url: pianoUrl, name: 'GrandPiano C3 f' }
-};
+/** The samples that ship with the app: every audio file under samples/audio. */
+const shipped = import.meta.glob<string>(
+	'../../samples/audio/**/*.{aif,aiff,wav,mp3,flac,ogg,m4a,AIF,AIFF,WAV,MP3,FLAC,OGG,M4A}',
+	{ query: '?url', import: 'default', eager: true }
+);
+const PIANO = 'GrandPiano C3 f';
+
+export const BUILTIN: Record<string, { url: string; name: string }> = Object.fromEntries(
+	Object.entries(shipped).map(([path, url]) => {
+		const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+		return [name === PIANO ? 'builtin:piano' : `builtin:${name}`, { url, name }];
+	})
+);
 
 /** AIFF through our reader; anything else (WAV, MP3, FLAC, OGG, M4A) through the browser's decoder. */
 export async function decode(bytes: ArrayBuffer): Promise<DecodedSample> {
@@ -34,17 +43,24 @@ export async function loadSource(src: string): Promise<DecodedSample | null> {
 	return null;
 }
 
-/** Decodes a picked file and keeps it for the slot. Returns the decoded audio and a suggested root note. */
-export async function loadFile(
+/** A slot's file, for saving it with the song. */
+export async function userFile(
+	src: string
+): Promise<{ name: string; fileName: string; bytes: ArrayBuffer } | null> {
+	const r = await dbGet(src);
+	return r ? { name: r.name, fileName: r.fileName ?? r.name, bytes: r.bytes } : null;
+}
+
+/** Puts a file from a song's folder into a slot. Returns the slot's new source. */
+export async function storeUserFile(
 	slot: number,
-	file: File
-): Promise<{ src: string; name: string; sample: DecodedSample; root: number }> {
-	const bytes = await file.arrayBuffer();
-	const sample = await decode(bytes);
+	name: string,
+	fileName: string,
+	bytes: ArrayBuffer
+) {
 	const src = `user:${slot}`;
-	const name = file.name.replace(/\.[^.]+$/, '');
-	await dbPut(src, { name, bytes });
-	return { src, name, sample, root: sample.root ?? rootFromName(name) ?? 60 };
+	await dbPut(src, { name, fileName, bytes });
+	return src;
 }
 
 export async function forget(src: string | null) {
@@ -74,10 +90,17 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
 	}).finally(() => db.close());
 }
 
-function dbGet(key: string): Promise<{ name: string; bytes: ArrayBuffer } | undefined> {
+interface Stored {
+	name: string;
+	/** The original file name, extension included. */
+	fileName?: string;
+	bytes: ArrayBuffer;
+}
+
+function dbGet(key: string): Promise<Stored | undefined> {
 	return run('readonly', (s) => s.get(key));
 }
-function dbPut(key: string, value: { name: string; bytes: ArrayBuffer }): Promise<unknown> {
+function dbPut(key: string, value: Stored): Promise<unknown> {
 	return run('readwrite', (s) => s.put(value, key));
 }
 function dbDelete(key: string): Promise<unknown> {

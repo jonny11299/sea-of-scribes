@@ -88,7 +88,12 @@
 	});
 </script>
 
-<svelte:window onkeydown={handleKey} />
+<!-- A file dropped beside its target must not replace the app with that file. -->
+<svelte:window
+	onkeydown={handleKey}
+	ondragover={(e) => e.preventDefault()}
+	ondrop={(e) => e.preventDefault()}
+/>
 
 <div class="app">
 	<header>

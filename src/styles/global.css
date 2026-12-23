@@ -79,11 +79,26 @@
 	--screen-edge: #000000;
 	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
 	--screen-text: #c8d3dc;
+	--screen-shadow: rgb(0 0 0 / 0.6);
 	--dot: #ffffff;
 	--knob-track: color-mix(in srgb, var(--text) 22%, transparent);
 	--knob-cap: var(--bg);
 	--key-white: #eeeeee;
 	--key-black: #1a1a1a;
+
+	/* Unticked checkboxes. */
+	--check-bg: #ffffff;
+	--check-border: #555555;
+
+	/* Effects: one colour each, grey while off. The EQ's trace is near-black here, so its screen is pale. */
+	--fx-pedal: #ff3b3b;
+	--fx-saturator: #ff9326;
+	--fx-eq: #1c1c1e;
+	--fx-off: #8b8b8b;
+	--fx-eq-screen: #f4f4f4;
+	--fx-eq-screen-edge: #000000;
+	--fx-eq-screen-text: #3a3a3a;
+	--fx-eq-screen-shadow: rgb(0 0 0 / 0.12);
 
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
@@ -111,6 +126,18 @@
 	--knob-cap: #1d1f26;
 	--key-white: #d8d8d8;
 	--key-black: #111111;
+
+	--check-bg: #1d1f26;
+	--check-border: #8a8a92;
+
+	--fx-pedal: #ff4747;
+	--fx-saturator: #ff9d3c;
+	--fx-eq: #f1efe9;
+	--fx-off: #6b6b6b;
+	--fx-eq-screen: #07090c;
+	--fx-eq-screen-edge: #2a2f36;
+	--fx-eq-screen-text: #c8d3dc;
+	--fx-eq-screen-shadow: rgb(0 0 0 / 0.6);
 
 	--font-scale: 1.1;
 }
@@ -144,6 +171,18 @@
 	--dot: #fff4d6;
 	--key-white: #f9f4ce;
 	--key-black: #362e23;
+
+	--check-bg: #fbf6dc;
+	--check-border: #814718;
+
+	--fx-pedal: #d8321f;
+	--fx-saturator: #e07b12;
+	--fx-eq: #2a2219;
+	--fx-off: #9a8e76;
+	--fx-eq-screen: #fbf3d9;
+	--fx-eq-screen-edge: #814718;
+	--fx-eq-screen-text: #5b4c38;
+	--fx-eq-screen-shadow: rgb(54 46 35 / 0.15);
 }
 
 *,
@@ -266,9 +305,58 @@ button.on {
 	border-color: var(--primary);
 }
 
-input[type='checkbox'],
 input[type='radio'] {
 	accent-color: var(--primary);
+}
+
+/* Every checkbox. --check is its colour; a component may set it to its own (the effects do). */
+input[type='checkbox'] {
+	--check: var(--primary);
+	appearance: none;
+	flex: none;
+	display: inline-grid;
+	place-content: center;
+	width: 1.3em;
+	height: 1.3em;
+	margin: 0;
+	padding: 0;
+	vertical-align: middle;
+	background: var(--check-bg);
+	border: var(--hair) solid var(--check-border);
+	border-radius: 0.25em;
+	cursor: pointer;
+}
+input[type='checkbox']::before {
+	content: '';
+	width: 0.8em;
+	height: 0.8em;
+	background: var(--bg);
+	clip-path: polygon(14% 47%, 3% 60%, 39% 93%, 98% 21%, 86% 10%, 38% 68%);
+	visibility: hidden;
+}
+input[type='checkbox']:hover:not(:disabled) {
+	border-color: var(--check);
+}
+input[type='checkbox']:checked {
+	background: var(--check);
+	border-color: var(--check);
+}
+input[type='checkbox']:checked::before {
+	visibility: visible;
+}
+input[type='checkbox']:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+/* Settings › Animations off: nothing eases or moves. */
+[data-animations='off'],
+[data-animations='off'] *,
+[data-animations='off'] *::before,
+[data-animations='off'] *::after {
+	animation: none !important;
+	transition: none !important;
+	scroll-behavior: auto !important;
 }
 
 input[type='range'] {

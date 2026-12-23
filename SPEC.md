@@ -416,6 +416,49 @@ alphaTab draws notation and tab and plays audio for v1. Our engine converts the 
 - **Later:** our own playback engine (synth and sampler) reads the XML directly and replaces alphaTab audio. Rendering can stay on alphaTab.
 - **Risk:** our XML can express more than alphaTab’s model, especially deep nested tuplets. The adapter flattens or warns where alphaTab can’t follow.
 
+### Presets and samples
+
+A Preset card sits at the top of the Synth Engine page, with two folders:
+
+- **Browser**, split into **Default** (ships with the app) and **User** (saved on this device).
+- **Recently used:** the last 10 presets used on this device.
+
+Save preset keeps the whole sound (both synths, envelopes, sample settings, effects) under a name with tags. Search looks through names and tags. The sampler has a Samples box with **User**, **Default** and **Recent** (last 10) folders. An audio file dropped on or loaded into the app is copied to User. "Browse in Finder / Explorer" opens the user folder.
+
+On disk, in the user's Music folder:
+
+```
+Sea of Scribes/
+  presets/user/<name>.json
+  samples/user/<file>
+```
+
+### Animations
+
+Settings › Appearance › Animations, off by default. Off: no moving dots or flowing lines on the Synth Engine page, no transitions, and during playback the playhead steps from beat to beat and the page jumps to follow it.
+
+### Synth modulator
+
+The waveform synth has an FM / AM modulator between its oscillator and its filter. The sampler has none.
+
+- **Type:** FM (bends the oscillator's pitch) or AM (moves its level).
+- **Wave:** sine, triangle, saw or square.
+- **Pitch:** −24 to +24 semitones from the oscillator.
+- **Amount:** a base amount that is always there, plus an envelope amount × the modulator's own ADSR, kept within 0–100%.
+- **Off by default**, in every preset and in songs saved before it. Saved with the song in `synth.json`.
+
+### Effects
+
+Below the sampler on the Synth Engine page, acting on the waveform synth and sampler together, before the limiter. Stacked in signal order, each with its own switch and colour, grey while off. Off by default; saved with the song in `synth.json`.
+
+1. **Pedal (red):** Overdrive, Distortion or Fuzz, with Gain, Bass, Mid (at 500 Hz, 1 or 2 kHz), Treble, Sub, Output, Mix and Volume. After Ableton's Pedal.
+2. **Saturator (orange):** eight curves (Tube, Soft clip, Hard clip, Diode, Lin fold, Sine fold, Rectify, Crush), Drive, Output, Mix and Volume. A filter before or after the curve, as in Serum's distortion; Color and a soft clip on the output, as in Ableton's Saturator.
+3. **EQ (off-white in the dark theme, near-black in the light ones):** low shelf, three mid bands with variable Q, high shelf.
+
+### Sample start
+
+Each sampler slot has a Start knob, from the sample's beginning (the default) to its end. The slot's waveform shows it as a line.
+
 ## Guitar Pro interop
 
 Export .gp files through alphaTab’s [Gp7Exporter](https://alphatab.net/docs/guides/exporter), which writes Guitar Pro 7+ files from its score model. Import uses alphaTab’s loaders, which read Guitar Pro 3 through 7 files.
@@ -453,7 +496,7 @@ Suggested order; the builder can change it with good reason. Each step ends with
 12. **Live recording.** Record button, count-in, take files, the render panel with grid choices and live preview, re-render. Recording settings panel.
 13. **Expression.** Hammer-ons and pull-offs as H/P slurs, accents from velocity, the Velocity panel.
 14. **Desktop builds.** Packaged Electron installers for Mac and Windows; test on the user’s Windows machine with his Guitar Pro.
-15. **Later.** More themes, opening existing .gp files, our own synth and sampler reading the XML.
+15. **Later.** More themes, opening existing .gp files, our own synth and sampler reading the XML. Other possible features, not yet approved, are in [IDEAS.md](IDEAS.md).
 
 ## Controls log
 

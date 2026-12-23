@@ -11,7 +11,7 @@ export default defineConfig({
 		}),
 		alphaTab()
 	],
-	server: { port: 5173, strictPort: true },
+	server: { port: 5287, strictPort: true },
 	build: { outDir: 'dist', target: 'chrome130' },
 	test: {
 		include: ['test/**/*.test.ts'],

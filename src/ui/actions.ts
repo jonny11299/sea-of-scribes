@@ -10,6 +10,7 @@ import { exportGp } from '../engine/adapter/alphatab';
 import * as platform from './platform';
 import { startRecording, stopRecording, isRecording, takeMeters } from './recorder';
 import { player } from './player';
+import { songSound, loadSongSound } from './synth/synth.svelte';
 
 function errorText(e: unknown) {
 	return e instanceof Error ? e.message : String(e);
@@ -25,6 +26,7 @@ export async function newProject() {
 	takes.clear();
 	setEditor(new Editor(emptyScore()));
 	app.project = { dir: null, name: 'Untitled' };
+	await loadSongSound();
 	say('New score');
 }
 
@@ -44,7 +46,8 @@ export async function openProject() {
 		}
 		setEditor(ed);
 		app.project = { dir: p.dir, name: p.name };
-		say(`Opened ${p.name}`);
+		const missing = await loadSongSound(p.synth, p.sounds);
+		say(`Opened ${p.name}${missing.length ? ` — sound files missing: ${missing.join(', ')}` : ''}`);
 	} catch (e) {
 		say(`Open failed: ${errorText(e)}`);
 	}
@@ -59,7 +62,7 @@ export async function saveProject(saveAs = false) {
 		const all = [...takes.entries()]
 			.filter(([, v]) => saveAs || !v.saved)
 			.map(([id, v]) => ({ id, text: writeTake(v.take) }));
-		const r = await platform.writeProject(dir, ed.toXml(), all);
+		const r = await platform.writeProject(dir, ed.toXml(), all, await songSound());
 		for (const v of takes.values()) v.saved = true;
 		ed.dirty = false;
 		app.project = { dir: r.dir, name: r.name };

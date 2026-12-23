@@ -86,7 +86,7 @@
 </script>
 
 <div class="settings">
-	<p class="jump"><a href="#glossary" onclick={(e) => { e.preventDefault(); document.getElementById('glossary')?.scrollIntoView({ behavior: 'smooth' }); }}>Glossary: every key and what it does ↓</a></p>
+	<p class="jump"><a href="#glossary" onclick={(e) => { e.preventDefault(); document.getElementById('glossary')?.scrollIntoView({ behavior: app.settings.animations ? 'smooth' : 'auto' }); }}>Glossary: every key and what it does ↓</a></p>
 	<section>
 		<h2>Appearance</h2>
 		<div class="themes">
@@ -95,6 +95,7 @@
 			{/each}
 		</div>
 		<label class="row"><span>Show additive time signatures (8+7+8/16)</span><input type="checkbox" bind:checked={app.settings.showAdditiveTime} onchange={saveSettings} /></label>
+		<label class="row" title="Off is lighter on the computer: the playhead steps from beat to beat and the synth displays stay still"><span>Animations</span><input type="checkbox" bind:checked={app.settings.animations} onchange={saveSettings} /></label>
 	</section>
 
 	<section>

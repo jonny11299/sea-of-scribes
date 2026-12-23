@@ -1,9 +1,10 @@
 <script lang="ts">
 	/** The sampler's three slots, one compact row each, with lines showing them merge into one sound. */
 	import Knob from './Knob.svelte';
-	import { synth, changed, loadSlotFile, clearSlot } from './synth.svelte';
+	import { synth, changed, loadSlotFile, loadLibrarySample, clearSlot } from './synth.svelte';
+	import { SAMPLE_DRAG } from './drag';
 	import { peaksPath } from './shapes';
-	import { noteName, formatPercent } from '../../audio/patch';
+	import { formatPercent, formatTime, TUNE_RANGE } from '../../audio/patch';
 
 	let over = $state<number | null>(null);
 	const inputs: HTMLInputElement[] = $state([]);
@@ -15,13 +16,17 @@
 	}
 	function drop(i: number, e: DragEvent) {
 		e.preventDefault();
+		e.stopPropagation();
 		over = null;
+		const id = e.dataTransfer?.getData(SAMPLE_DRAG);
+		if (id) return void loadLibrarySample(i, id);
 		const file = e.dataTransfer?.files?.[0];
 		if (file) void loadSlotFile(i, file);
 	}
 
 	let wavW = $state(200);
-	const WAV_H = 34;
+	let wavH = $state(34);
+	const startX = (start: number) => 2 + start * (wavW - 4);
 </script>
 
 <div class="slots">
@@ -35,21 +40,31 @@
 					class="wave"
 					class:over={over === i}
 					bind:clientWidth={wavW}
+					bind:clientHeight={wavH}
 					ondragover={(e) => {
 						e.preventDefault();
 						over = i;
 					}}
 					ondragleave={() => (over = null)}
 					ondrop={(e) => drop(i, e)}
-					title="Drop an audio file here (AIFF, WAV, MP3, FLAC, OGG)"
+					title="Drop a sample or an audio file here (AIFF, WAV, MP3, FLAC, OGG). Files are copied to your samples"
 				>
 					{#if info.peaks.length}
-						<svg width={wavW} height={WAV_H}>
-							<line class="axis" x1="0" x2={wavW} y1={WAV_H / 2} y2={WAV_H / 2} />
+						<svg width={wavW} height={wavH}>
+							<line class="axis" x1="0" x2={wavW} y1={wavH / 2} y2={wavH / 2} />
 							<path
 								class="peaks"
 								style:opacity={0.35 + slot.level * 0.65}
-								d={peaksPath(info.peaks, 2, 2, wavW - 4, WAV_H - 4)}
+								d={peaksPath(info.peaks, 2, 2, wavW - 4, wavH - 4)}
+							/>
+							<!-- Sample start: what comes before the line isn't played. -->
+							<rect class="skipped" x="0" y="0" width={startX(slot.start)} height={wavH} />
+							<line
+								class="start"
+								x1={startX(slot.start)}
+								x2={startX(slot.start)}
+								y1="0"
+								y2={wavH}
 							/>
 						</svg>
 						<span class="name">
@@ -81,6 +96,23 @@
 						hidden
 						onchange={(e) => pick(i, e)}
 					/>
+					<label
+						class="loop"
+						title={info.hasLoop
+							? "Play the file's sustain loop while a note is held"
+							: 'This file has no sustain loop'}
+					>
+						<input
+							type="checkbox"
+							checked={slot.loop && info.hasLoop}
+							disabled={!info.hasLoop}
+							onchange={(e) => {
+								slot.loop = e.currentTarget.checked;
+								changed();
+							}}
+						/>
+						Loop
+					</label>
 				</div>
 				<Knob
 					size="s"
@@ -96,26 +128,12 @@
 				/>
 				<Knob
 					size="s"
-					label="Root"
-					title="The note the sample sounds at unshifted"
-					value={slot.root}
-					toPos={(v) => (v - 24) / 72}
-					fromPos={(p) => Math.round(24 + p * 72)}
-					format={noteName}
-					reset={60}
-					disabled={!slot.src}
-					onchange={(v) => {
-						slot.root = v;
-						changed();
-					}}
-				/>
-				<Knob
-					size="s"
 					label="Tune"
+					title="Semitones from the sample's own pitch. Set from a note in the file name (e.g. A3, F#4, Bb2) so the sample plays in key; 0 plays it unshifted at C3"
 					value={slot.tune}
 					bipolar
-					toPos={(v) => (v + 24) / 48}
-					fromPos={(p) => Math.round(p * 48 - 24)}
+					toPos={(v) => (v + TUNE_RANGE) / (2 * TUNE_RANGE)}
+					fromPos={(p) => Math.round(p * 2 * TUNE_RANGE - TUNE_RANGE)}
 					format={(v) => `${v > 0 ? '+' : ''}${v} st`}
 					reset={0}
 					disabled={!slot.src}
@@ -124,23 +142,20 @@
 						changed();
 					}}
 				/>
-				<label
-					class="loop"
-					title={info.hasLoop
-						? "Play the file's sustain loop while a note is held"
-						: 'This file has no sustain loop'}
-				>
-					<input
-						type="checkbox"
-						checked={slot.loop && info.hasLoop}
-						disabled={!info.hasLoop}
-						onchange={(e) => {
-							slot.loop = e.currentTarget.checked;
-							changed();
-						}}
-					/>
-					Loop
-				</label>
+				<Knob
+					size="s"
+					label="Start"
+					title="Where in the sample each note starts playing"
+					value={slot.start}
+					fromPos={(p) => Math.round(p * 1000) / 1000}
+					format={(v) => (v === 0 ? '0 ms' : formatTime(v * info.seconds * 1000))}
+					reset={0}
+					disabled={!slot.src}
+					onchange={(v) => {
+						slot.start = v;
+						changed();
+					}}
+				/>
 			</div>
 		{/each}
 	</div>
@@ -170,7 +185,7 @@
 	}
 	.row {
 		display: grid;
-		grid-template-columns: 1.2em minmax(6em, 1fr) auto auto auto auto auto;
+		grid-template-columns: 1.2em minmax(6em, 1fr) auto auto auto auto;
 		align-items: center;
 		gap: var(--space-2xs);
 		padding: var(--space-3xs);
@@ -204,6 +219,14 @@
 	.peaks {
 		fill: var(--glow);
 	}
+	.skipped {
+		fill: var(--screen);
+		opacity: 0.65;
+	}
+	.start {
+		stroke: var(--dot);
+		stroke-width: 1.5;
+	}
 	.name,
 	.placeholder,
 	.error {
@@ -218,6 +241,13 @@
 		max-width: calc(100% - var(--space-2xs));
 		text-shadow: 0 0 3px var(--screen);
 	}
+	/* Readable over a loud waveform. */
+	.name {
+		padding: 0 var(--space-3xs);
+		left: 0;
+		border-radius: 0 0 0.25em 0;
+		background: color-mix(in srgb, var(--screen) 70%, transparent);
+	}
 	.placeholder {
 		top: 50%;
 		transform: translateY(-50%);
@@ -227,7 +257,9 @@
 		bottom: 0;
 	}
 	.buttons {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto auto;
+		justify-content: start;
 		gap: var(--space-3xs);
 	}
 	.buttons button {
@@ -235,6 +267,7 @@
 		border-width: var(--hair);
 	}
 	.loop {
+		grid-column: 1 / -1;
 		display: flex;
 		align-items: center;
 		gap: var(--space-3xs);

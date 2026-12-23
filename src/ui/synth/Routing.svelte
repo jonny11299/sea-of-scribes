@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
 	 * The signal path at the top of a synth: sources → filter (with its envelope) → amp envelope → out.
+	 * The waveform synth has its modulator between the oscillator and the filter.
 	 * For the sampler, the three slots merge into one line first. Lines flow while notes sound.
 	 */
-	import { onMount } from 'svelte';
 	import { synth, engine } from './synth.svelte';
+	import { app } from '../state.svelte';
 	import { wavePath, envPath, filterPath, peaksPath } from './shapes';
 	import type { SynthId } from '../../audio/patch';
 
@@ -14,7 +15,9 @@
 	let h = $state(80);
 	let live = $state(false);
 
-	onMount(() => {
+	// Only runs while Animations is on, and only changes state from inside the frame.
+	$effect(() => {
+		if (!app.settings.animations) return;
 		let raf = 0;
 		const frame = () => {
 			raf = requestAnimationFrame(frame);
@@ -22,27 +25,33 @@
 			if (v !== live) live = v;
 		};
 		raf = requestAnimationFrame(frame);
-		return () => cancelAnimationFrame(raf);
+		return () => {
+			cancelAnimationFrame(raf);
+			live = false;
+		};
 	});
 
 	const p = $derived(synth.patch[id]);
 	const f = $derived(synth.patch[id].filter);
+	const m = $derived(synth.patch.wave.mod);
 	const on = $derived(synth.patch[id].on);
 
 	// Layout, in px from the measured size.
 	const L = $derived.by(() => {
 		const pad = 6;
 		const boxH = h - 2 * pad - 14; // room for labels underneath
-		const boxW = Math.min(150, (w - 2 * pad) * 0.2);
+		const boxes = id === 'wave' ? 4 : 3; // the waveform synth also has the modulator
+		const boxW = Math.min(150, (w - 2 * pad) * (id === 'wave' ? 0.17 : 0.2));
 		const cy = pad + boxH / 2;
 		const srcW = id === 'sampler' ? Math.min(140, w * 0.2) : boxW;
 		const x0 = pad;
 		const xJoin = x0 + srcW + (id === 'sampler' ? Math.min(40, w * 0.05) : 0);
-		const gap = (w - pad - xJoin - 3 * boxW - 30) / 3;
-		const xF = xJoin + gap;
+		const gap = (w - pad - xJoin - (boxes - 1) * boxW - 30) / boxes;
+		const xM = xJoin + gap;
+		const xF = id === 'wave' ? xM + boxW + gap : xM;
 		const xA = xF + boxW + gap;
 		const xO = xA + boxW + gap;
-		return { pad, boxH, boxW, cy, srcW, x0, xJoin, xF, xA, xO };
+		return { pad, boxH, boxW, cy, srcW, x0, xJoin, xM, xF, xA, xO };
 	});
 
 	const slotRows = $derived.by(() => {
@@ -81,7 +90,27 @@
 			<text x={L.x0 + L.srcW / 2} y={h - 3}>
 				OSC · {synth.patch.wave.wave.replace('sawtooth', 'saw').replace('triangle', 'tri')}
 			</text>
-			<line class="flow" x1={L.x0 + L.srcW} y1={L.cy} x2={L.xF} y2={L.cy} />
+			<line class="flow" x1={L.x0 + L.srcW} y1={L.cy} x2={L.xM} y2={L.cy} />
+
+			<!-- Modulator + its envelope -->
+			<rect
+				class="box"
+				class:bypass={!m.on}
+				x={L.xM}
+				y={L.pad}
+				width={L.boxW}
+				height={L.boxH}
+				rx="4"
+			/>
+			<g class:dim={!m.on}>
+				<path class="sig" d={wavePath(m.wave, L.xM + 10, L.pad + 5, L.boxW - 20, L.boxH * 0.4)} />
+				<path
+					class="envmini"
+					d={envPath(m.env, L.xM + 8, L.pad + L.boxH * 0.6, L.boxW - 16, L.boxH * 0.32)}
+				/>
+			</g>
+			<text x={L.xM + L.boxW / 2} y={h - 3}>{`${m.type} MOD${m.on ? '' : ' · off'}`}</text>
+			<line class="flow" x1={L.xM + L.boxW} y1={L.cy} x2={L.xF} y2={L.cy} />
 		{:else}
 			{#each slotRows as r, i (i)}
 				<rect
@@ -132,7 +161,8 @@
 			height={L.boxH}
 			rx="4"
 		/>
-		{#if f.on}
+		<!-- Drawn faded while off: the settings are kept and can be changed, ready to switch on. -->
+		<g class:dim={!f.on}>
 			<path
 				class="sig"
 				d={filterPath(f.type, f.res, L.xF + 8, L.pad + 4, L.boxW - 16, L.boxH * 0.45)}
@@ -141,11 +171,9 @@
 				class="envmini"
 				d={envPath(f.env, L.xF + 8, L.pad + L.boxH * 0.6, L.boxW - 16, L.boxH * 0.32)}
 			/>
-		{:else}
-			<line class="sig dim" x1={L.xF + 6} y1={L.cy} x2={L.xF + L.boxW - 6} y2={L.cy} />
-		{/if}
+		</g>
 		<text x={L.xF + L.boxW / 2} y={h - 3}>
-			{f.on ? `FILTER ENV · ${f.type.replace('pass', '')}` : 'FILTER · bypassed'}
+			{`FILTER ENV · ${f.type.replace('pass', '')}${f.on ? '' : ' · off'}`}
 		</text>
 		<line class="flow" x1={L.xF + L.boxW} y1={L.cy} x2={L.xA} y2={L.cy} />
 
@@ -168,7 +196,7 @@
 		border: var(--hair) solid var(--screen-edge);
 		border-radius: 0.3em;
 		overflow: hidden;
-		box-shadow: inset 0 0 1.2em rgb(0 0 0 / 0.6);
+		box-shadow: inset 0 0 1.2em var(--screen-shadow);
 	}
 	.off {
 		opacity: 0.45;
