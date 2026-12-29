@@ -4,7 +4,7 @@ Dec 18, 2026 · @Jonny
 
 ## Overview
 
-A cross-platform notation app that records a MIDI guitar live into standard notation and tab, built for progressive rock and metal writing in odd meters and tuplets. It runs standalone and exports Guitar Pro (.gp) files.
+A cross-platform notation app that records a MIDI guitar live into standard notation and tab, built for progressive rock and metal writing in odd meters and tuplets. It runs standalone and exports Guitar Pro (.gp) and MIDI (.mid) files.
 
 - **User:** a guitarist who writes in Guitar Pro on Windows. Developer works on Mac.
 - **Input device:** Rock Band 3 Fender Mustang Pro-Guitar (MIDI out, one channel per string).
@@ -519,7 +519,7 @@ Suggested order; the builder can change it with good reason. Each step ends with
 3. **Core engine, no UI.** Fraction math, data model, XML read and write, measure fill, tie splitting at barlines, applying and nesting tuplets, transpose. Unit tests for every rule in the Time model section.
 4. **Render and play.** alphaTab adapter. Hand-written test files (23/16, 17/16, nested tuplets) shown as notation and tab and played back.
 5. **.gp export.** Gp7Exporter, opened in Guitar Pro 7. If odd meters or nested tuplets break, fix the adapter or add fallbacks now.
-6. **Save and open** projects: a folder with score.xml and takes/.
+6. **Save and open** projects: a folder with score.xml and takes/. The folder is named after the project (renamed in the top bar) and made by the app where the user saves.
 7. **Transport bar.** BPM, time signature with grouping, Play and Stop, a click that accents group starts.
 8. **Keyboard editor.** Cursor, click and shift-click selection, the full hotkey table for both views, undo and redo.
 9. **Tuplets and meter changes in the editor.** Tuplet box (N or N:M), nesting, key signatures, tempo and meter changes mid-song.

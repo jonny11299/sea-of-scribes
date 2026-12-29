@@ -72,14 +72,15 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: `${MOD} + A`, does: 'Select every note.' },
 			{ keys: `${MOD} + B`, does: 'Add a measure after this one.' },
 			{ keys: `${MOD} + Backspace`, does: 'Delete the selected measures.' },
-			{ keys: 'Click above or below a note', does: 'Add that pitch to the chord; the ghost note shows it first. A click on the note head selects it.', tab: 'In Tab, type a fret on another string.' },
+			{ keys: 'Click above or below the selected note', does: 'Add that pitch to the chord; the ghost note shows it first. The first click on a note selects it.', tab: 'In Tab, type a fret on another string.' },
 			{ keys: `${MOD} + click a note head`, does: 'Take that pitch out of the chord.' },
 			{ keys: `${MOD} + T  /  ${MOD} + K`, does: 'Time signature box / key signature box.' },
 			{ keys: `${MOD} + Z  /  ${MOD} + Shift + Z`, does: isMac ? 'Undo / redo.' : 'Undo / redo. Ctrl + Y redoes too.' },
 			{ keys: `${MOD} + C  X  V`, does: 'Copy, cut, paste. Paste writes over the selection from its start; paste again to repeat it after.' },
-			{ keys: `${MOD} + S  /  ${MOD} + Shift + S`, does: 'Save / save as.' },
+			{ keys: `${MOD} + S  /  ${MOD} + Shift + S`, does: 'Save / save as. The first save makes a folder named after the project in the place you pick.' },
+			{ keys: 'Click the project name (top right)', does: 'Rename the project; Enter or a click away keeps it, Esc doesn’t. A saved project’s folder is renamed too.' },
 			{ keys: `${MOD} + O  /  ${MOD} + N`, does: 'Open a song / start a new one.' },
-			{ keys: `${MOD} + E`, does: 'Export a Guitar Pro (.gp) file.' }
+			{ keys: `${MOD} + E`, does: 'Open the export list: Guitar Pro 7 (.gp) or MIDI (.mid). Esc closes it.' }
 		]
 	},
 	{

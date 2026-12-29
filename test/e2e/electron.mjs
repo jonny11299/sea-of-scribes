@@ -28,12 +28,22 @@ try {
 	await page.keyboard.press('Space');
 	console.log('ok   plays');
 
-	const project = path.join(tmp, 'song');
-	await fs.mkdir(project);
-	await el.evaluate(({ dialog }, p) => {
-		dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
-		dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${p}/out.gp` });
-	}, project);
+	// Name the project in the top bar first: the first save makes a folder of that name where the user picks.
+	await page.getByRole('button', { name: /Untitled/ }).click();
+	await page.getByRole('textbox', { name: 'Project name' }).fill('My Song');
+	await page.keyboard.press('Enter');
+	let project = path.join(tmp, 'My Song');
+	// The save window: the place picked, with the name field as it was filled in (the project's name).
+	const dialogs = (p) =>
+		el.evaluate(({ dialog }, { p, tmp }) => {
+			globalThis.saveAsked = [];
+			dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+			dialog.showSaveDialog = async (_w, o) => {
+				globalThis.saveAsked.push(o.defaultPath);
+				return { canceled: false, filePath: o.title === 'Save project' ? `${globalThis.saveTo ?? tmp}/${o.defaultPath.split('/').pop()}` : `${p}/out.gp` };
+			};
+		}, { p, tmp });
+	await dialogs(project);
 	const menu = (label) => el.evaluate(({ Menu }, label) => {
 		for (const top of Menu.getApplicationMenu().items) for (const i of top.submenu?.items ?? []) if (i.label.startsWith(label)) return i.click();
 		throw new Error(`no menu item ${label}`);
@@ -50,8 +60,11 @@ try {
 	assert.equal(await count(), 5);
 	await menu('Paste'); // the cursor is now past it: a second copy
 	assert.equal(await count(), 10);
-	console.log('ok   menus edit the score and save to disk');
-	await menu('Export');
+	assert.deepEqual(await el.evaluate(() => globalThis.saveAsked.slice(0, 1)), ['My Song']);
+	assert.equal(await page.locator('.project .name').textContent().then((t) => t.trim()), 'My Song');
+	assert.equal((await page.locator('.save-note').textContent()).trim(), 'Saved ✓');
+	console.log('ok   menus edit the score and save to disk, in a new folder named after the project');
+	await menu('Export Guitar Pro');
 	await page.waitForTimeout(500);
 	assert.equal((await fs.readFile(path.join(project, 'out.gp'))).subarray(0, 2).toString(), 'PK');
 	console.log('ok   exports .gp');
@@ -95,10 +108,37 @@ try {
 	await page.waitForTimeout(500);
 	assert.ok((await fs.readFile(path.join(project, 'sounds/slot2-tone_A3.wav'))).equals(wav()), 'the song carries its samples');
 	console.log('ok   presets and samples are files in the library folders');
+
+	// Renaming a saved project renames its folder.
+	await page.locator('.project .name').click();
+	await page.getByRole('textbox', { name: 'Project name' }).fill('Ballad');
+	await page.locator('.cursor').click({ force: true }).catch(() => {}); // a click away keeps the name
+	await page.waitForTimeout(300);
+	project = path.join(tmp, 'Ballad');
+	assert.ok(await fs.stat(path.join(project, 'score.xml')), 'the folder took the new name');
+	await assert.rejects(fs.stat(path.join(tmp, 'My Song')));
+	await dialogs(project);
+	const before = (await fs.stat(path.join(project, 'score.xml'))).mtimeMs;
+	await page.waitForTimeout(50);
+	await menu('Save');
+	await page.waitForTimeout(400);
+	assert.ok((await fs.stat(path.join(project, 'score.xml'))).mtimeMs > before, 'Save writes to the renamed folder');
+	await assert.rejects(fs.stat(path.join(tmp, 'My Song')), 'and doesn\'t make the old one again');
+	// Save As never writes into a folder of that name holding other things.
+	const busy = path.join(tmp, 'busy');
+	await fs.mkdir(path.join(busy, 'Ballad'), { recursive: true });
+	await fs.writeFile(path.join(busy, 'Ballad', 'notes.txt'), 'mine');
+	await el.evaluate((_m, b) => (globalThis.saveTo = b), busy);
+	await menu('Save As');
+	await page.waitForTimeout(400);
+	assert.deepEqual(await fs.readdir(path.join(busy, 'Ballad')), ['notes.txt']);
+	assert.match(await page.locator('.status').textContent(), /already holds other files/);
+	assert.equal((await page.locator('.save-note').textContent()).trim(), 'Saved ✓', 'a refused place is no failed save');
+	console.log('ok   renaming renames the folder; Save As leaves a folder with other files alone');
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/electron.png` });
 	assert.deepEqual(problems, []);
 	console.log('ok   no console errors');
 } finally {
 	await el.evaluate(({ app }) => app.exit(0)).catch(() => {});
-	await fs.rm(tmp, { recursive: true, force: true });
+	await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Electron may still be writing its profile
 }

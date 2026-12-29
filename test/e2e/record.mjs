@@ -53,7 +53,7 @@ await page.addInitScript(() => {
 		}
 	};
 	const files = {};
-	const folder = (name) => ({ name, getDirectoryHandle: async (n) => folder(n), getFileHandle: async (n) => ({ createWritable: async () => ({ write: async (t) => (files[n] = t), close: async () => {} }) }) });
+	const folder = (name) => ({ name, getDirectoryHandle: async (n) => folder(n), keys: async function* () {}, getFileHandle: async (n) => ({ createWritable: async () => ({ write: async (t) => (files[n] = t), close: async () => {} }) }) });
 	window.saved = files;
 	window.showDirectoryPicker = async () => folder('takes-song');
 });

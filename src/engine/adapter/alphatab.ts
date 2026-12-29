@@ -316,6 +316,15 @@ export function exportGp(score: OurScore, title = ''): { bytes: Uint8Array; warn
 	return { bytes, warnings: r.warnings };
 }
 
+/** A standard MIDI file (type 1, a track per instrument) of the score: notes, tempo, each instrument's sound. */
+export function exportMidi(score: OurScore, title = ''): { bytes: Uint8Array; warnings: string[] } {
+	const r = toAlphaTab(score, { view: 'both', title });
+	const file = new alphaTab.midi.MidiFile();
+	file.format = alphaTab.midi.MidiFileFormat.MultiTrack;
+	new alphaTab.midi.MidiFileGenerator(r.score, settingsFor(), new alphaTab.midi.AlphaSynthMidiFileHandler(file, true)).generate();
+	return { bytes: file.toBinary(), warnings: r.warnings };
+}
+
 /** Reads a Guitar Pro (3–7) file into alphaTab's model, e.g. to check what survived an export. */
 export function readGp(bytes: Uint8Array): alphaTab.model.Score {
 	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settingsFor());

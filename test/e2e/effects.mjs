@@ -205,6 +205,7 @@ await page.addInitScript(() => {
 	const folder = (name) => ({
 		name,
 		getDirectoryHandle: async (n) => folder(n),
+		keys: async function* () {},
 		getFileHandle: async (n) => ({
 			createWritable: async () => ({ write: async (t) => (files[n] = t), close: async () => {} })
 		})

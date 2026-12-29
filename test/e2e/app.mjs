@@ -13,18 +13,20 @@ await page.addInitScript(() => {
 		const files = {};
 		const dirs = {};
 		return {
-			name, kind: 'directory', files,
+			name, kind: 'directory', files, dirs,
 			async getFileHandle(n, o) {
 				if (!(n in files) && !o?.create) throw new Error(`no ${n}`);
 				files[n] ??= '';
 				return { kind: 'file', getFile: async () => ({ text: async () => files[n] }), createWritable: async () => ({ write: async (t) => (files[n] = t), close: async () => {} }) };
 			},
 			async getDirectoryHandle(n) { return (dirs[n] ??= dir(n)); },
+			async *keys() { yield* Object.keys(files); yield* Object.keys(dirs); },
 			async *[Symbol.asyncIterator]() { for (const n of Object.keys(files)) yield [n, await this.getFileHandle(n)]; }
 		};
 	};
 	window.folder = dir('my-song');
-	window.showDirectoryPicker = async () => window.folder;
+	// Save picks where the project folder goes; Open picks the project folder (window.pick, once saved).
+	window.showDirectoryPicker = async () => window.pick ?? window.folder;
 });
 await page.goto(process.env.URL ?? 'http://localhost:5287');
 await page.waitForSelector('.cursor');
@@ -150,17 +152,56 @@ try {
 	});
 	await check('save, new, open round trip', async () => {
 		const want = frets(await state());
+		// Named in the top bar; saving makes a folder of that name in the place picked.
+		await page.getByRole('button', { name: /Untitled/ }).click();
+		await page.getByRole('textbox', { name: 'Project name' }).fill('Riff');
+		await page.keyboard.press('Enter');
 		await button('Save');
 		assert.equal((await state()).dirty, false);
-		assert.match(await page.evaluate(() => window.folder.files['score.xml']), /<note/);
+		assert.match(await page.evaluate(() => (window.pick = window.folder.dirs.Riff).files['score.xml']), /<note/);
+		assert.equal(await page.evaluate(() => Object.keys(window.folder.files).length), 0, 'nothing loose in the place picked');
+		// Beside the name: Saved, then it goes; a save to the same place says so again.
+		const note = page.locator('.save-note');
+		assert.equal((await note.textContent()).trim(), 'Saved ✓');
+		await page.waitForFunction(() => !document.querySelector('.save-note.saved'), null, { timeout: 5000 });
+		await button('Save');
+		assert.equal((await note.textContent()).trim(), 'Saved ✓');
+		assert.equal(await page.locator('.save-note.saved').count(), 1);
+		if (process.env.SHOTS) await page.locator('.project').screenshot({ path: `${process.env.SHOTS}/saved.png` });
 		await press(`${mod}+n`);
 		assert.equal((await state()).notes.length, 0);
 		await button('Open');
 		assert.equal(frets(await state()), want);
 	});
-	await check('export writes a .gp file', async () => {
-		const [d] = await Promise.all([page.waitForEvent('download'), button('Export .gp')]);
-		assert.equal(d.suggestedFilename(), 'my-song.gp');
+	await check('Export opens a list: Guitar Pro or MIDI, named after the project; Esc closes it', async () => {
+		await button('Export');
+		assert.equal(await page.locator('.exports .option').count(), 2);
+		await page.keyboard.press('Escape');
+		assert.equal(await page.locator('.exports').count(), 0);
+		await button('Export');
+		const [d] = await Promise.all([page.waitForEvent('download'), page.locator('.exports .option', { hasText: 'Guitar Pro' }).click()]);
+		assert.equal(d.suggestedFilename(), 'Riff.gp');
+		assert.equal(await page.locator('.exports').count(), 0, 'closes on export');
+		await press(`${mod}+e`);
+		const [m] = await Promise.all([page.waitForEvent('download'), page.locator('.exports .option', { hasText: 'MIDI' }).click()]);
+		assert.equal(m.suggestedFilename(), 'Riff.mid');
+		const { readFile } = await import('node:fs/promises');
+		assert.equal((await readFile(await m.path())).subarray(0, 4).toString(), 'MThd');
+	});
+	await check('the project name sits with the file buttons, centred left of them, and wraps with them', async () => {
+		const box = (sel) => page.locator(sel).first().boundingBox();
+		for (const width of [1600, 1440, 1000, 700]) {
+			await page.setViewportSize({ width, height: 900 });
+			await page.waitForTimeout(100);
+			const [t, name, file] = [await box('.transport'), await box('.title .name'), await box('.file')];
+			assert.ok(Math.abs(name.y + name.height / 2 - (file.y + file.height / 2)) < 4, `same row as the buttons at ${width}`);
+			const project = await box('.project');
+			const left = t.y + t.height > project.y + 2 ? t.x + t.width : project.x; // after the transport, or the row's start
+			const mid = (Math.max(left, project.x) + file.x) / 2;
+			assert.ok(Math.abs(name.x + name.width / 2 - mid) < 50, `centred at ${width}: ${name.x + name.width / 2} vs ${mid}`);
+			if (process.env.SHOTS) await page.locator('.bar').screenshot({ path: `${process.env.SHOTS}/bar-${width}.png` });
+		}
+		await page.setViewportSize({ width: 1440, height: 900 });
 	});
 	await check('BPM field, help, select all', async () => {
 		const bpm = page.locator('input[type=number]').first();

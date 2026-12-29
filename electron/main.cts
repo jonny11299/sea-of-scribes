@@ -74,7 +74,9 @@ function buildMenu() {
 				{ label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
 				{ label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
 				{ type: 'separator' },
-				{ label: 'Export Guitar Pro (.gp)…', accelerator: 'CmdOrCtrl+E', click: send('export-gp') },
+				{ label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
+				{ label: 'Export Guitar Pro (.gp)…', click: send('export-gp') },
+				{ label: 'Export MIDI (.mid)…', click: send('export-mid') },
 				...(isMac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, { role: 'quit' } as MenuItemConstructorOptions])
 			]
 		},
@@ -147,18 +149,69 @@ ipcMain.handle('project:choose-open', async () => {
 
 ipcMain.handle('project:read', async (_e, dir: string) => readProject(dir));
 
-ipcMain.handle('project:choose-save', async () => {
-	const r = await dialog.showOpenDialog(win!, {
-		title: 'Choose or create a project folder',
-		buttonLabel: 'Save here',
-		properties: ['openDirectory', 'createDirectory']
+/** A project name usable as a folder name on every system: no path separators or reserved characters. */
+function folderName(name: string) {
+	return name
+		.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
+		.replace(/^[\s.]+|[\s.]+$/g, '')
+		.slice(0, 120);
+}
+
+async function isProject(dir: string) {
+	try {
+		return (await fs.stat(path.join(dir, 'score.xml'))).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Save and Save As: the usual save window, its name field holding the project's name. The project is a new
+ * folder of that name in the chosen place. Never one that already holds other files, nor another project.
+ */
+ipcMain.handle('project:choose-save', async (_e, name: string, current: string | null) => {
+	const base = folderName(name) || 'Untitled';
+	const r = await dialog.showSaveDialog(win!, {
+		title: 'Save project',
+		buttonLabel: 'Save',
+		nameFieldLabel: 'Project name:',
+		message: 'Makes a folder of this name for the score, takes and sounds.',
+		defaultPath: current ? path.join(path.dirname(current), base) : base,
+		properties: ['createDirectory', 'showOverwriteConfirmation']
 	});
-	if (r.canceled || !r.filePaths[0]) return null;
-	return r.filePaths[0];
+	if (r.canceled || !r.filePath) return null;
+	const dir = path.join(path.dirname(r.filePath), folderName(path.basename(r.filePath)) || base);
+	let stat: import('node:fs').Stats | null = null;
+	try {
+		stat = await fs.stat(dir);
+	} catch {
+		/* new: made on write */
+	}
+	if (stat && dir !== current) {
+		const shown = path.basename(dir);
+		if (!stat.isDirectory()) throw new Error(`A file named “${shown}” is already there. Pick another name.`);
+		if (await isProject(dir)) throw new Error(`“${shown}” there is another project. Pick another name, or open it.`);
+		if ((await fs.readdir(dir)).some((f) => !f.startsWith('.'))) throw new Error(`The folder “${shown}” there already holds other files. Pick another name.`);
+	}
+	return dir;
+});
+
+/** Renames a saved project's folder (the project's name is its folder's name). */
+ipcMain.handle('project:rename', async (_e, dir: string, name: string) => {
+	const base = folderName(name);
+	if (!base) throw new Error('A name needs at least one letter or number');
+	if (!(await isProject(dir))) throw new Error('The project folder is gone; Save As puts it somewhere new');
+	const to = path.join(path.dirname(dir), base);
+	if (to === dir) return { dir, name: base };
+	// A different folder by that name: never write over it. Case-only renames (macOS) are the same folder.
+	const clash = await fs.stat(to).then(() => true, () => false);
+	if (clash && to.toLowerCase() !== dir.toLowerCase()) throw new Error(`There is already a folder named “${base}” next to it`);
+	await fs.rename(dir, to);
+	return { dir: to, name: base };
 });
 
 ipcMain.handle('project:write', async (_e, dir: string, score: string, takes: { id: string; text: string }[], sound?: SongSound) => {
-	await fs.mkdir(path.join(dir, 'takes'), { recursive: true });
+	await fs.mkdir(path.join(dir, 'takes'), { recursive: true }); // makes the project folder too, on a first save
 	await fs.writeFile(path.join(dir, 'score.xml'), score, 'utf8');
 	for (const t of takes) await fs.writeFile(path.join(dir, 'takes', `${safeId(t.id)}.xml`), t.text, 'utf8');
 	if (sound) {
@@ -247,11 +300,18 @@ ipcMain.handle('library:open', async (_e, kind: LibraryKind) => {
 	if (problem) throw new Error(problem);
 });
 
-ipcMain.handle('gp:save', async (_e, bytes: Uint8Array, defaultName: string) => {
+const EXPORTS = {
+	gp: { title: 'Export Guitar Pro file', filter: { name: 'Guitar Pro 7', extensions: ['gp'] } },
+	mid: { title: 'Export MIDI file', filter: { name: 'MIDI', extensions: ['mid'] } }
+} as const;
+
+ipcMain.handle('export:save', async (_e, bytes: Uint8Array, defaultName: string, format: keyof typeof EXPORTS) => {
+	const kind = EXPORTS[format];
+	if (!Object.hasOwn(EXPORTS, format)) throw new Error(`Unknown export: ${format}`);
 	const r = await dialog.showSaveDialog(win!, {
-		title: 'Export Guitar Pro file',
+		title: kind.title,
 		defaultPath: defaultName,
-		filters: [{ name: 'Guitar Pro 7', extensions: ['gp'] }]
+		filters: [{ ...kind.filter, extensions: [...kind.filter.extensions] }]
 	});
 	if (r.canceled || !r.filePath) return null;
 	await fs.writeFile(r.filePath, Buffer.from(bytes));

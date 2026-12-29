@@ -147,7 +147,7 @@ try {
 		await press('Space');
 		assert.equal((await state()).playing, false);
 	});
-	await check('chords: Alt+3 adds a third above; a click above the heads adds that pitch (ghost first), Mod+click on it takes it out, a click on a head selects', async () => {
+	await check('chords: Alt+3 adds a third above; a click selects a note, then a click above its heads adds that pitch (ghost first), Mod+click on it takes it out, a click on a head selects', async () => {
 		const chord = () => page.evaluate(() => { const ed = window.sos.editor(); const o = [64, 59, 55, 50, 45, 40]; return ed.cursorEvent().pitches.map((q) => o[q.str - 1] + q.fret).sort((a, b) => a - b); });
 		await page.evaluate(() => { const ed = window.sos.editor(); ed.entryDur = { n: 1, d: 2 }; ed.letter('C'); ed.left(); });
 		await settle();
@@ -164,8 +164,20 @@ try {
 				.map((l) => l.y);
 			return { c: { x: r.x + r.width / 2 }, staffTop: Math.min(...ys) };
 		});
+		// Not selected: the first click only selects it, with no ghost before.
+		const chordId = await page.evaluate(() => window.sos.editor().cursor.id);
+		await page.evaluate(() => window.sos.editor().right());
+		await settle();
+		assert.notEqual(await page.evaluate(() => window.sos.editor().cursor.id), chordId);
 		await page.mouse.move(c.x, staffTop + 1);
-		assert.equal(await page.locator('.ghost-head').count(), 1, 'ghost over the chord');
+		assert.equal(await page.locator('.ghost-head').count(), 0, 'no ghost over a note not selected');
+		await page.mouse.click(c.x, staffTop + 1);
+		await settle();
+		assert.equal(await page.evaluate(() => window.sos.editor().cursor.id), chordId);
+		assert.deepEqual(await chord(), [root, root + 4]);
+		await page.mouse.move(c.x, staffTop + 2);
+		await page.mouse.move(c.x, staffTop + 1);
+		assert.equal(await page.locator('.ghost-head').count(), 1, 'ghost over the selected chord');
 		assert.equal(await page.locator('.ghost-label').textContent(), 'F4');
 		await page.mouse.click(c.x, staffTop + 1);
 		await settle();

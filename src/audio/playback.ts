@@ -13,6 +13,11 @@ const TICK_MS = 20;
 const RESYNC_MS = 60;
 /** Notes due longer ago than this when found (a late tick) are skipped rather than played late. */
 const LATE_S = 0.05;
+/**
+ * alphaTab's start time comes from tick maths and can land a hair after the note it starts on (500.00000000000006
+ * for a note at 500), so scheduling starts this far before it. Notes at the start point play even if found late.
+ */
+const START_SLACK_MS = 1;
 
 export class Playback {
 	private notes: SongNote[] = [];
@@ -23,6 +28,8 @@ export class Playback {
 	private speed = 1;
 	/** Song ms scheduled up to. */
 	private done = 0;
+	/** Notes up to here (the start or the last jump) play even when found late: they are the ones asked for. */
+	private startUntil = -Infinity;
 	/** Off when no part plays through the Synth Engine. */
 	enabled = true;
 
@@ -76,7 +83,7 @@ export class Playback {
 			else if (songMs > this.waitingFrom) {
 				this.anchorSong = songMs;
 				this.anchorCtx = now;
-				this.done = this.waitingFrom; // notes from the start point on, the first ones at once
+				this.from(this.waitingFrom); // notes from the start point on, the first ones at once
 				this.waitingFrom = null;
 				this.tick();
 			}
@@ -103,7 +110,13 @@ export class Playback {
 	private anchor(songMs: number, ctxTime: number) {
 		this.anchorSong = songMs;
 		this.anchorCtx = ctxTime;
-		this.done = songMs;
+		this.from(songMs);
+	}
+
+	/** Schedule from `songMs` on, including notes that start there. */
+	private from(songMs: number) {
+		this.done = songMs - START_SLACK_MS;
+		this.startUntil = songMs + START_SLACK_MS;
 	}
 
 	private songAt(ctxTime: number): number {
@@ -124,7 +137,7 @@ export class Playback {
 			const engine = this.engineFor(e.note.part);
 			if (!engine) continue;
 			if (e.kind === 'on') {
-				if (t < now - LATE_S) continue;
+				if (t < now - LATE_S && e.at > this.startUntil) continue;
 				engine.noteOn(e.note.key, e.note.vel, t);
 			} else engine.noteOff(e.note.key, t);
 		}

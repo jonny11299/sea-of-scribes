@@ -56,8 +56,13 @@ export function menuAction(action: string) {
 			return actions.openProject();
 		case 'new':
 			return actions.newProject();
+		case 'export':
+			app.exporting = !app.exporting;
+			return;
 		case 'export-gp':
-			return actions.exportGuitarPro();
+			return actions.exportFile('gp');
+		case 'export-mid':
+			return actions.exportFile('mid');
 	}
 }
 
@@ -67,6 +72,14 @@ export function handleKey(e: KeyboardEvent) {
 		else if (e.code === 'Escape') app.help = false;
 		else return;
 		e.preventDefault();
+		return;
+	}
+	// The export list takes no keys but Esc (and Mod+E, which closes it again).
+	if (app.exporting && !((isMac ? e.metaKey : e.ctrlKey) && e.code === 'KeyE')) {
+		if (e.code === 'Escape') {
+			app.exporting = false;
+			e.preventDefault();
+		}
 		return;
 	}
 	if (app.tab !== 'notate' && app.tab !== 'tab') {
@@ -94,7 +107,7 @@ export function handleKey(e: KeyboardEvent) {
 	// Mod shortcuts. In Electron the menu delivers undo/redo/copy/paste/save, so skip those keys here.
 	// The menu has no Ctrl+Y (an item gets one shortcut), so redo on Y is always handled here.
 	if (mod) {
-		const menuKeys: Record<string, string> = { KeyZ: e.shiftKey ? 'redo' : 'undo', KeyY: 'redo', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyS: e.shiftKey ? 'save-as' : 'save', KeyO: 'open', KeyN: 'new', KeyE: 'export-gp', KeyA: 'select-all' };
+		const menuKeys: Record<string, string> = { KeyZ: e.shiftKey ? 'redo' : 'undo', KeyY: 'redo', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyS: e.shiftKey ? 'save-as' : 'save', KeyO: 'open', KeyN: 'new', KeyE: 'export', KeyA: 'select-all' };
 		if (menuKeys[code]) {
 			if (!inElectron || code === 'KeyY') {
 				handled();

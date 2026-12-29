@@ -91,6 +91,10 @@ export const app = $state({
 	settings: loadSettings(),
 	rev: 0,
 	project: { dir: null as string | null, name: 'Untitled' },
+	/** The note beside the project name while and just after saving. */
+	saving: null as null | 'saving' | 'saved' | 'failed',
+	/** The export list (top bar) is open. */
+	exporting: false,
 	playing: false,
 	playerReady: false,
 	recording: false as false | 'count-in' | 'recording',

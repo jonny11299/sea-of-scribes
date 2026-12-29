@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toAlphaTab, exportGp, readGp } from '../src/engine/adapter/alphatab';
+import { toAlphaTab, exportGp, exportMidi, readGp } from '../src/engine/adapter/alphatab';
 import { readScore } from '../src/engine/scoreXml';
 import { clickPattern } from '../src/engine/click';
 import { resolveMeasures } from '../src/engine/meter';
@@ -138,5 +138,24 @@ describe('adapter: several parts', () => {
 		// The drawn part's events map to its beats.
 		const id = score.tracks[1].measures[0].events[0].id;
 		expect(r.eventToBeats.get(id)?.[0].voice.bar.staff.track.name).toBe('Two');
+	});
+
+	it('MIDI export: a type 1 file with the instruments\' notes and no click', () => {
+		const score = readScore(DRAFT);
+		score.tracks.push({ ...score.tracks[0], id: 't2', name: 'Two', measures: score.tracks[0].measures.map((m) => ({ ...m, events: m.events.map((e) => cloneWithNewIds(e)) })) });
+		const { bytes } = exportMidi(score, 'Song');
+		const text = new TextDecoder('latin1').decode(bytes);
+		expect(text.slice(0, 4)).toBe('MThd');
+		expect((bytes[8] << 8) | bytes[9]).toBe(1); // format 1
+		const tracks = (bytes[10] << 8) | bytes[11];
+		expect(text.split('MTrk').length - 1).toBe(tracks);
+		// One per instrument, perhaps a tempo track before them; no click track.
+		expect(tracks).toBeGreaterThanOrEqual(2);
+		expect(tracks).toBeLessThanOrEqual(3);
+		// Note-ons (0x9n with velocity > 0) on the two instruments' channels only.
+		const notes = score.tracks[0].measures.flatMap((m) => m.events).filter((e) => e.kind === 'note').length;
+		let ons = 0;
+		for (let i = 0; i + 2 < bytes.length; i++) if ((bytes[i] & 0xf0) === 0x90 && bytes[i + 1] < 128 && bytes[i + 2] > 0 && bytes[i + 2] < 128) ons++;
+		expect(ons).toBeGreaterThanOrEqual(2 * notes);
 	});
 });

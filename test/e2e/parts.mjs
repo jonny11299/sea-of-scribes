@@ -13,7 +13,7 @@ await page.addInitScript(() => {
 		const files = {};
 		const dirs = {};
 		return {
-			name, kind: 'directory', files, dirs,
+			name, kind: 'directory', files, dirs, dirs,
 			async getFileHandle(n, o) {
 				if (!(n in files) && !o?.create) throw new Error(`no ${n}`);
 				files[n] ??= '';
@@ -28,11 +28,13 @@ await page.addInitScript(() => {
 				if (!(n in dirs) && !o?.create) throw new Error(`no ${n}`);
 				return (dirs[n] ??= dir(n));
 			},
+			async *keys() { yield* Object.keys(files); yield* Object.keys(dirs); },
 			async *[Symbol.asyncIterator]() { for (const n of Object.keys(files)) yield [n, await this.getFileHandle(n)]; }
 		};
 	};
 	window.folder = dir('band');
-	window.showDirectoryPicker = async () => window.folder;
+	// Save picks where the project folder goes; Open picks the project folder (window.pick, once saved).
+	window.showDirectoryPicker = async () => window.pick ?? window.folder;
 });
 await page.goto(process.env.URL ?? 'http://localhost:5287');
 await page.waitForSelector('.cursor');
@@ -197,7 +199,7 @@ try {
 	await check('save, new, open: names, colours, notes and sounds come back', async () => {
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await page.waitForTimeout(600);
-		const synthJson = await page.evaluate(() => window.folder.files['synth.json']);
+		const synthJson = await page.evaluate(() => (window.pick = window.folder.dirs.Untitled).files['synth.json']);
 		assert.equal(JSON.parse(synthJson).parts.length, 2);
 		await page.keyboard.press(`${mod}+n`);
 		await settle();

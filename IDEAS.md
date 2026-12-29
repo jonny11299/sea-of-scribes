@@ -11,6 +11,7 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a built; rest 2/10 | Instrument colours that clash or vanish on one background |
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes 6/10 | Art covering music or controls; licences for the art |
+| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Keyboard 4/10; tab 6–7/10 | Keeping the tab's timeline and the score's measures in step |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
@@ -266,4 +267,83 @@ and mockups are in [design/moodboard](design/moodboard).
 - Builds on idea 4 and on [suggestions.md Part C](suggestions.md). Phases and open questions are in VISUAL.md §8–9.
 - **Start from the ornament prototype** (VISUAL.md §0): ornamental menus and controls plus small vines in the true
   margins, made of hand-drawn SVG masks and static CSS. The first mockups, pasted crops of the paintings, were rejected.
+
+## 6. Record tab, and MIDI keyboard recording
+
+Asked 2026-12-28. **Goal:** record from a MIDI piano keyboard as well as the guitar, and give recording its own place
+to work: hear a reference audio file, see what was played before it is quantized, and change the sound, then bring the
+take over to Notate.
+
+**As asked**
+
+- MIDI keyboard input, so a piano keyboard can record as the Mustang does.
+- Recording gets its own controls. Two shapes were raised:
+  - **A. Rows on the Notate page:** under the staff, a row for a dropped-in audio file to play along with, and a row
+    showing the MIDI being recorded, unquantized.
+  - **B. Its own page:** recording, playback, quantizing and Synth Engine changes there; takes are brought to Notate
+    when done.
+
+**Recommendation: B, as a fourth window tab (Notate, Tab, Synth Engine, Record), not a second OS window.**
+
+Why A is hard here:
+
+- **The score isn't a timeline.** alphaTab spaces notes by how busy each bar is, not by time, and wraps the song into
+  systems (lines). A waveform or piano roll is linear in time, so each lane would have to be cut per system and stretched
+  bar by bar to line up, and redone on every resize, zoom and edit.
+- **No room for our rows.** alphaTab can't leave blank space of our choosing between systems. We already draw on top of
+  the score (cursor, barlines, fill marks, staff bars in `ScoreView.svelte`), but lanes need space the score doesn't
+  give. The only trick is a fake empty staff to hold the space, which is brittle across alphaTab versions.
+- Possible, but the hardest version and the most fragile to keep working.
+
+Why B fits:
+
+- **One linear time axis:** audio waveform, raw MIDI as a piano roll, the quantize grid and the playhead all line up, as
+  in a DAW. Drawn on a canvas, it needs nothing from alphaTab.
+- **Most parts exist:** `src/ui/recorder.ts` (takes), `RenderPanel.svelte` (quantize and commit a take),
+  `src/audio/playback.ts` (the Synth Engine in step with the song), `peaks()` in `src/audio/aiff.ts` (waveforms),
+  `decode()` in `src/audio/samples.ts` (audio files). Committing a take to Notate stays the step it is now.
+- **It matches how other programs split it:** record and fix timing on a timeline; write notation in the score.
+- **A tab, not a window:** a second Electron window is a second renderer process; the song, undo history and every
+  instrument's Synth Engine would have to be kept in sync over IPC. A tab shares them for free. A pop-out could come later.
+- It takes in [idea 1](#1-mixer-play-an-audio-file-with-the-score): the audio file becomes a lane on this tab, with its
+  offset dragged on the timeline. The Mixer side tab (built) would gain its level.
+
+**MIDI keyboard (needed by either shape, 4/10 alone)**
+
+- The recorder keys open notes by string (`open: Map<number, …>`, one note per string, as the Mustang sends). A keyboard
+  sends one channel; its notes must be keyed by note number, or a chord's notes cut each other off.
+- Sustain pedal (CC 64): hold note-offs while it is down, or keep the pedal as its own lane and apply it on commit.
+- Which instrument a keyboard records into: the current one, or a choice on the Record tab.
+- Committing to a guitar part fingers the notes (`fingerChord`, as Notate does); a piano part needs no tab. A piano part
+  should get a grand staff (treble and bass), which alphaTab supports as two staves of one track; our model has one staff
+  per track today.
+- Device choice: today one MIDI input. Keyboard and guitar plugged in together would need an input per instrument.
+
+**Watch out for**
+
+- **Drift and tempo:** the same as idea 1. A take played without a click won't sit on the bar lines; the tab is the place
+  for a "this beat is here" marker or tap tempo.
+- **Two clocks:** the recorder uses the audio clock and alphaTab its own; the Record tab should run from one, the
+  recorder's, and only hand alphaTab the finished notes.
+- **Bigger saved projects** once audio files are kept with the song (an `audio/` folder; copy only when changed).
+
+**What other programs do (checked 2026-12-28)**
+
+- **Guitar Pro 8:** MIDI Capture enters notes from a keyboard or MIDI guitar **beat by beat**, not in real time
+  ([GP8 docs: MIDI Capture](https://www.guitar-pro.com/docs/gp8/tools/midi-capture),
+  [GP8 support: connecting a MIDI device](https://support.guitar-pro.com/hc/en-us/articles/360000577869-GP8-Connect-a-MIDI-device-to-Guitar-Pro)).
+  Line In plays a MIDI or audio instrument through its sounds live, but can't write notes
+  ([GP8 docs: Line In](https://www.guitar-pro.com/docs/gp8/audio/line-in)).
+- **MuseScore 4:** MIDI input for step entry, plus "real-time" modes that advance a beat at a time with a metronome or a
+  foot pedal. Users point out it is not DAW-style recording: one voice on one staff, no free performance captured and
+  quantized afterwards ([Handbook: alternative note input methods](https://musescore.org/en/handbook/4/alternative-note-input-methods),
+  [forum: real-time input while playing](https://musescore.org/en/node/371208),
+  [forum: real-time note input in MuseScore 4](https://musescore.org/en/node/349997)).
+- So recording a real performance and quantizing it after, which Sea of Scribes already does for the guitar, is
+  something neither offers.
+
+**To decide**
+
+- Does a take on the Record tab belong to one instrument, or can a keyboard split (left hand to bass, right to lead)?
+- Is the piano roll editable (fix a wrong note before quantizing), or view-only in the first version?
 

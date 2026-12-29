@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { app, editor, type WindowTab } from './state.svelte';
+	import { app, editor, isMac, type WindowTab } from './state.svelte';
 	import * as actions from './actions';
 	import { groupingToString, timeToString } from '../engine/meter';
 
@@ -9,6 +9,36 @@
 		{ id: 'synth', label: 'Synth Engine' },
 		{ id: 'settings', label: 'Settings' }
 	];
+
+	// The project's name: click to rename; Enter or a click away keeps it, Esc doesn't.
+	let naming = $state(false);
+	let nameText = $state('');
+	let cancelled = false;
+	async function commitName() {
+		if (!naming) return;
+		naming = false;
+		if (!cancelled) await actions.renameProject(nameText);
+	}
+	const focus = (el: HTMLInputElement) => {
+		el.focus();
+		el.select();
+	};
+
+	// The export list: what each kind of file keeps.
+	const EXPORTS = [
+		{ format: 'gp', name: 'Guitar Pro 7', about: 'Notation and tab with every instrument. Opens in Guitar Pro 7 and 8, and MuseScore.' },
+		{ format: 'mid', name: 'MIDI', about: 'Notes and tempo, a track per instrument, for a DAW or another notation app.' }
+	] as const;
+	const focusFirst = (el: HTMLButtonElement, first: boolean) => {
+		if (first) el.focus();
+	};
+
+	// The save note keeps its last words while it fades out.
+	const NOTES = { saving: 'Saving…', saved: 'Saved ✓', failed: 'Not saved' } as const;
+	let noteText = $state('');
+	$effect(() => {
+		if (app.saving) noteText = NOTES[app.saving];
+	});
 
 	// Values at the selected measure.
 	const at = $derived.by(() => {
@@ -30,6 +60,12 @@
 		else bpmText = String(at.bpm);
 	}
 </script>
+
+<svelte:window
+	onmousedown={(e) => {
+		if (app.exporting && !(e.target as HTMLElement).closest('.export')) app.exporting = false;
+	}}
+/>
 
 <div class="bar">
 	<nav class="tabs" aria-label="Windows">
@@ -73,13 +109,67 @@
 		</label>
 	</div>
 
-	<div class="file">
-		<span class="name styled" title={app.project.dir ?? 'Not saved yet'}>
-			{app.project.name}{editor().dirty && app.rev >= 0 ? ' •' : ''}
-		</span>
-		<button onclick={actions.openProject}>Open</button>
-		<button onclick={() => actions.saveProject()}>Save</button>
-		<button onclick={actions.exportGuitarPro} title="Export Guitar Pro 7 (.gp)">Export .gp</button>
+	<!-- The name and the file buttons are one block: they wrap together. -->
+	<div class="project">
+		<div class="title">
+			<div class="title-inner">
+				{#if naming}
+					<input
+						class="name styled"
+						aria-label="Project name"
+						bind:value={nameText}
+						use:focus
+						onblur={commitName}
+						onkeydown={(e) => {
+							e.stopPropagation();
+							if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+							else if (e.key === 'Escape') {
+								cancelled = true;
+								(e.currentTarget as HTMLInputElement).blur();
+							}
+						}}
+					/>
+				{:else}
+					<button
+						class="name styled"
+						title="{app.project.dir ?? 'Not saved yet'} · click to rename"
+						onclick={() => {
+							nameText = app.project.name;
+							cancelled = false;
+							naming = true;
+						}}
+					>
+						{app.project.name}{editor().dirty && app.rev >= 0 ? ' •' : ''}
+					</button>
+				{/if}
+				<span class="save-note {app.saving ?? ''}" role="status" aria-live="polite">
+					{noteText}
+				</span>
+			</div>
+		</div>
+
+		<div class="file">
+			<button onclick={actions.openProject}>Open</button>
+			<button onclick={() => actions.saveProject()}>Save</button>
+			<div class="export">
+				<button
+					aria-haspopup="true"
+					aria-expanded={app.exporting}
+					title="Export the song as another kind of file ({isMac ? '⌘' : 'Ctrl+'}E)"
+					onclick={() => (app.exporting = !app.exporting)}>Export</button
+				>
+				{#if app.exporting}
+					<div class="exports" role="group" aria-label="Export as">
+						{#each EXPORTS as x, i (x.format)}
+							<button class="option" use:focusFirst={i === 0} onclick={() => actions.exportFile(x.format)}>
+								<span class="what">{x.name} <span class="ext">.{x.format}</span></span>
+								<span class="about">{x.about}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
 	</div>
 </div>
 
@@ -97,6 +187,34 @@
 			linear-gradient(90deg, transparent, var(--orn-line) 18%, var(--orn-line) 82%, transparent) bottom 4px left 0 / 100% var(--hair) no-repeat,
 			var(--surface);
 		flex-wrap: wrap;
+		/* Wrapped rows sit half as far apart as the items in a row. */
+		row-gap: calc(var(--space-s) / 2);
+	}
+	/* The tabs and the project block share the room either side of the transport. In the block, the name is
+	   centred in the room left of the file buttons, and the two wrap as one. */
+	.tabs,
+	.project {
+		flex: 1 1 0;
+	}
+	.project {
+		display: flex;
+		align-items: center;
+		gap: var(--space-s);
+		min-width: max-content;
+	}
+	/* Three columns: the name in the middle, the save note to its right. The side columns stay equal while there
+	   is room, so the name is centred; only when it's tight does the note's column push it left. */
+	.title {
+		flex: 1 1 auto;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+	}
+	.title-inner {
+		display: contents;
+	}
+	.title .name {
+		grid-column: 2;
 	}
 	.tabs {
 		display: flex;
@@ -218,12 +336,13 @@
 		align-items: center;
 		gap: var(--space-3xs);
 	}
-	.file button {
+	.file > button,
+	.export > button {
 		border: var(--hair) solid var(--orn-line);
 		border-radius: 4px;
 	}
 	/* The main file action gets a framed plaque: a double hairline. */
-	.file button:last-child {
+	.export > button {
 		border-color: var(--orn);
 		box-shadow:
 			inset 0 0 0 2px var(--surface),
@@ -235,7 +354,6 @@
 		align-items: center;
 		gap: 0.35em;
 		font-size: calc(var(--step-0) * var(--font-scale));
-		margin-right: var(--space-2xs);
 		color: var(--heading);
 	}
 	.name::before,
@@ -248,5 +366,95 @@
 	}
 	.name::before {
 		scale: -1 1;
+	}
+	button.name {
+		border: 0;
+		padding: 0;
+		background: transparent;
+		cursor: text;
+	}
+	button.name:hover {
+		background: transparent;
+		color: var(--text);
+	}
+	input.name {
+		width: 18ch;
+		padding: 0 var(--space-3xs);
+		border: 0;
+		background: var(--bg);
+		outline: var(--hair) solid var(--primary);
+	}
+	/* Beside the name: Saving…, then Saved (or Not saved, with the reason in the status bar). */
+	/* Its room is kept whether it shows or not, so saving never changes the bar's layout (no jump to a new row). */
+	.save-note {
+		grid-column: 3;
+		justify-self: start;
+		min-width: 4.6em;
+		padding-left: 0.3em;
+		white-space: nowrap;
+		font-size: calc(var(--step--1) * var(--font-scale));
+		color: var(--text-mute);
+		opacity: 0;
+		transition: opacity 0.4s;
+	}
+	.save-note.saving,
+	.save-note.saved,
+	.save-note.failed {
+		opacity: 1;
+		transition: none;
+	}
+	.save-note.saved {
+		color: var(--heading);
+	}
+	.save-note.failed {
+		color: var(--bad);
+	}
+	.export {
+		position: relative;
+	}
+	/* The export list hangs under its button, in the surface colour with a hairline, as the colour picker does. */
+	.exports {
+		position: absolute;
+		top: calc(100% + var(--space-3xs));
+		right: 0;
+		z-index: 30;
+		display: grid;
+		gap: var(--space-3xs);
+		width: 22rem;
+		padding: var(--space-2xs);
+		background: var(--surface);
+		border: var(--hair) solid var(--border);
+		box-shadow: 0 0.4rem 1.2rem color-mix(in srgb, var(--text) 18%, transparent);
+	}
+	.exports .option {
+		display: grid;
+		gap: 0.15em;
+		justify-items: start;
+		text-align: left;
+		padding: var(--space-2xs);
+		border-color: transparent;
+		background: transparent;
+		white-space: normal;
+	}
+	.exports .option:hover,
+	.exports .option:focus-visible {
+		background: var(--button-hover);
+		border-color: var(--orn-line);
+	}
+	.what {
+		color: var(--heading);
+	}
+	.ext {
+		color: var(--text-mute);
+		font-size: 0.85em;
+	}
+	.about {
+		color: var(--text-mute);
+		font-size: 0.85em;
+		line-height: 1.35;
+	}
+	input.name::before,
+	input.name::after {
+		content: none;
 	}
 </style>

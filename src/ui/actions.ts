@@ -6,7 +6,7 @@ import { Editor } from '../engine/editor';
 import { emptyScore } from '../engine/model';
 import { readScore } from '../engine/scoreXml';
 import { readTake, writeTake } from '../engine/take';
-import { exportGp } from '../engine/adapter/alphatab';
+import { exportGp, exportMidi } from '../engine/adapter/alphatab';
 import * as platform from './platform';
 import { startRecording, stopRecording, isRecording, takeMeters } from './recorder';
 import { player } from './player';
@@ -53,11 +53,22 @@ export async function openProject() {
 	}
 }
 
+let savingTimer: ReturnType<typeof setTimeout> | undefined;
+/** "Saving…", then "Saved" (or "Not saved") beside the project name for a few seconds. */
+function savingNote(state: 'saving' | 'saved' | 'failed') {
+	clearTimeout(savingTimer);
+	app.saving = state;
+	if (state !== 'saving') savingTimer = setTimeout(() => (app.saving = null), state === 'saved' ? 2500 : 5000);
+}
+
 export async function saveProject(saveAs = false) {
+	let started = false;
 	try {
 		let dir = app.project.dir;
-		if (!dir || saveAs) dir = await platform.chooseSaveFolder();
+		if (!dir || saveAs) dir = await platform.chooseSaveFolder(app.project.name, app.project.dir);
 		if (!dir) return;
+		started = true;
+		savingNote('saving');
 		const ed = editor();
 		const all = [...takes.entries()]
 			.filter(([, v]) => saveAs || !v.saved)
@@ -65,18 +76,50 @@ export async function saveProject(saveAs = false) {
 		const r = await platform.writeProject(dir, ed.toXml(), all, await songSound());
 		for (const v of takes.values()) v.saved = true;
 		ed.dirty = false;
-		app.project = { dir: r.dir, name: r.name };
+		// The desktop app names the project after its folder; the browser keeps the name given (it can't rename one).
+		const name = platform.inElectron ? r.name : app.project.name;
+		app.project = { dir: r.dir, name };
 		app.rev++;
-		say(`Saved ${r.name}`);
+		say(`Saved ${name}`);
+		savingNote('saved');
 	} catch (e) {
 		say(`Save failed: ${errorText(e)}`);
+		// A refused place (the save window) isn't a failed save: the project is as it was.
+		if (started) savingNote('failed');
 	}
 }
 
-export async function exportGuitarPro() {
+/** The name in the top bar. A saved project's folder takes the new name too (desktop). */
+export async function renameProject(text: string): Promise<boolean> {
+	const name = platform.folderName(text.trim());
+	if (!name) {
+		say('A name needs at least one letter or number');
+		return false;
+	}
+	if (name === app.project.name) return true;
 	try {
-		const { bytes, warnings } = exportGp(editor().score, app.project.name);
-		const where = await platform.saveGp(bytes, `${app.project.name || 'score'}.gp`);
+		const dir = app.project.dir;
+		if (dir) {
+			const r = await platform.renameProject(dir, name);
+			app.project = { dir: r.dir, name: r.name };
+			say(platform.inElectron ? `Renamed to ${r.name}, folder too` : `Renamed to ${r.name}. In the browser its folder keeps its name; Save As makes a new one.`);
+		} else {
+			app.project = { dir: null, name };
+			say(`Named ${name}. Saving makes a folder of that name.`);
+		}
+		return true;
+	} catch (e) {
+		say(`Rename failed: ${errorText(e)}`);
+		return false;
+	}
+}
+
+/** Exports the song as Guitar Pro 7 or MIDI, named after the project. */
+export async function exportFile(format: platform.ExportFormat) {
+	app.exporting = false;
+	try {
+		const { bytes, warnings } = (format === 'gp' ? exportGp : exportMidi)(editor().score, app.project.name);
+		const where = await platform.saveExport(bytes, `${app.project.name || 'score'}.${format}`, format);
 		if (where) say(`Exported ${where}${warnings.length ? ` — ${warnings.join(' ')}` : ''}`);
 	} catch (e) {
 		say(`Export failed: ${errorText(e)}`);

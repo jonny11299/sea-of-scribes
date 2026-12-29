@@ -4,7 +4,8 @@ contextBridge.exposeInMainWorld('host', {
 	platform: process.platform,
 	chooseOpenProject: () => ipcRenderer.invoke('project:choose-open'),
 	readProject: (dir: string) => ipcRenderer.invoke('project:read', dir),
-	chooseSaveFolder: () => ipcRenderer.invoke('project:choose-save'),
+	chooseSaveFolder: (name: string, current: string | null) => ipcRenderer.invoke('project:choose-save', name, current),
+	renameProject: (dir: string, name: string) => ipcRenderer.invoke('project:rename', dir, name),
 	writeProject: (
 		dir: string,
 		score: string,
@@ -12,7 +13,7 @@ contextBridge.exposeInMainWorld('host', {
 		sound?: { json: string; files: { name: string; bytes: Uint8Array }[] }
 	) => ipcRenderer.invoke('project:write', dir, score, takes, sound),
 	writeTake: (dir: string, id: string, text: string) => ipcRenderer.invoke('take:write', dir, id, text),
-	saveGp: (bytes: Uint8Array, defaultName: string) => ipcRenderer.invoke('gp:save', bytes, defaultName),
+	saveExport: (bytes: Uint8Array, defaultName: string, format: string) => ipcRenderer.invoke('export:save', bytes, defaultName, format),
 	libraryList: (kind: string) => ipcRenderer.invoke('library:list', kind),
 	libraryRead: (kind: string, file: string) => ipcRenderer.invoke('library:read', kind, file),
 	librarySavePreset: (file: string, bytes: Uint8Array) => ipcRenderer.invoke('library:save-preset', file, bytes),

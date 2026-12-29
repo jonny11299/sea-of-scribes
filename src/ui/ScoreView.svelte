@@ -420,8 +420,11 @@
 		if (!t) return null;
 		if (t.kind === 'place') return { t, places: true, measure: t.measure, adds: false };
 		const loc = locate(editor().score.tracks[t.track] ?? editor().track, t.eventId);
-		// Notate: in a note's column but off its heads, a click adds that pitch to the chord.
-		const adds = view === 'notate' && loc?.event.kind === 'note' && !onHead(t.staffY, t.heads);
+		// Notate: in the selected note's column but off its heads, a click adds that pitch to the chord.
+		// Any other note is selected by the first click, wherever in its column.
+		const ed = editor();
+		const current = t.track === ed.part && ed.cursor.id === t.eventId;
+		const adds = view === 'notate' && current && loc?.event.kind === 'note' && !onHead(t.staffY, t.heads);
 		return { t, places: loc?.event.kind === 'rest', measure: loc?.measureIndex ?? 0, adds };
 	}
 
