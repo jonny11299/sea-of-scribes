@@ -75,9 +75,28 @@ export interface Track {
 	id: string;
 	name: string;
 	tuning: string;
-	/** Index into the instrument colours (`--inst-1` …); the part being edited sets the app's primary colour. */
+	/** Index into the instrument colours (`--inst-1` …); the part being edited colours the Synth Engine. */
 	color?: number;
+	/** Mixer: level in dB (0 when absent), pan −1 … 1, mute and solo. */
+	volume?: number;
+	pan?: number;
+	mute?: boolean;
+	solo?: boolean;
 	measures: Measure[];
+}
+
+/** The most instruments a song can have. */
+export const MAX_PARTS = 6;
+/** Mixer level range in dB. */
+export const MIX_MIN_DB = -60;
+export const MIX_MAX_DB = 6;
+
+/** A part's mixer level as a gain: 0 when muted, or when another part is soloed and this one isn't. */
+export function partGain(score: Score, t: Track): number {
+	const soloing = score.tracks.some((x) => x.solo);
+	if (t.mute || (soloing && !t.solo)) return 0;
+	const db = t.volume ?? 0;
+	return db <= MIX_MIN_DB ? 0 : Math.pow(10, db / 20);
 }
 
 /** How many instrument colours there are (`--inst-1` … in global.css). */

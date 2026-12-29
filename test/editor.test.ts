@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Editor } from '../src/engine/editor';
-import { emptyScore, type NoteEvent } from '../src/engine/model';
+import { emptyScore, partGain, type NoteEvent } from '../src/engine/model';
 import { frac, toString, add, sub, parse, type Fraction } from '../src/engine/fraction';
 import { applyTuplet, parseTupletEntry } from '../src/engine/tuplets';
 import { leaves } from '../src/engine/tree';
@@ -1065,5 +1065,43 @@ describe('editor: moving a note to another string', () => {
 		ed.setString(6);
 		ed.shiftString(-1);
 		expect(ed.message).toMatch(/already has a note/);
+	});
+});
+
+describe('editor: mixer and instrument limit', () => {
+	it('a song has at most six instruments', () => {
+		const ed = fresh();
+		for (let i = 1; i < 6; i++) expect(ed.addPart(i)).toBe(true);
+		expect(ed.addPart(6)).toBe(false);
+		expect(ed.score.tracks).toHaveLength(6);
+		expect(ed.message).toMatch(/up to 6/);
+	});
+
+	it('mute and solo decide who is heard; the level is in dB', () => {
+		const ed = fresh();
+		ed.addPart(1);
+		const [a, b] = ed.score.tracks;
+		expect(partGain(ed.score, a)).toBe(1);
+		ed.setMix(0, { volume: -6 });
+		expect(partGain(ed.score, a)).toBeCloseTo(0.501, 2);
+		ed.setMix(1, { solo: true });
+		expect([partGain(ed.score, a), partGain(ed.score, b)]).toEqual([0, 1]);
+		ed.setMix(1, { solo: false, mute: true });
+		expect(partGain(ed.score, b)).toBe(0);
+		ed.setMix(0, { volume: -60 });
+		expect(partGain(ed.score, a)).toBe(0);
+	});
+
+	it('the mix is saved in score.xml, marks the song unsaved, and undo leaves it alone', () => {
+		const ed = fresh();
+		ed.letter('C');
+		ed.setMix(0, { volume: -3.5, pan: -0.4, mute: true });
+		expect(ed.dirty).toBe(true);
+		ed.undo(); // the note goes; the mix stays
+		expect(notes(ed)).toHaveLength(0);
+		expect(ed.track).toMatchObject({ volume: -3.5, pan: -0.4, mute: true });
+		const back = Editor.fromXml(ed.toXml());
+		expect(back.track).toMatchObject({ volume: -3.5, pan: -0.4, mute: true });
+		expect(ed.toXml({ mix: false })).not.toMatch(/volume|pan=|mute/);
 	});
 });

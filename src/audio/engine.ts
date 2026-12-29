@@ -355,6 +355,10 @@ interface MonoState {
 export class Engine {
 	private ctx: AudioContext | null = null;
 	private master!: GainNode;
+	/** The mixer's pan and level for this instrument, after the sound's own master level. */
+	private panner!: StereoPannerNode;
+	private fader!: GainNode;
+	private mix = { gain: 1, pan: 0 };
 	private bus!: Record<SynthId, GainNode>;
 	private fx: FxChain | null = null;
 	private voices: Voice[] = [];
@@ -383,7 +387,9 @@ export class Engine {
 			release: 0.15
 		});
 		this.master = new GainNode(ctx, { gain: this.patch.master });
-		limiter.connect(this.master).connect(ctx.destination);
+		this.panner = new StereoPannerNode(ctx, { pan: this.mix.pan });
+		this.fader = new GainNode(ctx, { gain: this.mix.gain });
+		limiter.connect(this.master).connect(this.panner).connect(this.fader).connect(ctx.destination);
 		this.bus = {
 			wave: new GainNode(ctx, { gain: 0 }),
 			sampler: new GainNode(ctx, { gain: 0 })
@@ -398,6 +404,15 @@ export class Engine {
 
 	now(): number {
 		return this.ctx?.currentTime ?? 0;
+	}
+
+	/** The mixer: level as a gain (0 when muted) and pan −1 (left) … 1 (right). Not part of the sound (patch). */
+	setMix(gain: number, pan: number) {
+		this.mix = { gain, pan };
+		const ctx = this.ctx;
+		if (!ctx) return;
+		this.fader.gain.setTargetAtTime(gain, ctx.currentTime, 0.015);
+		this.panner.pan.setTargetAtTime(pan, ctx.currentTime, 0.015);
 	}
 
 	/** Applies the patch's live values (levels, filter, effects) to the output and to sounding notes. */

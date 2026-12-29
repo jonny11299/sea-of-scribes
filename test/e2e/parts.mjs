@@ -1,4 +1,4 @@
-/** Instruments (parts): tabs, names, colours, each part's notes and sound, save and open. Start the app first (npm run web). */
+/** Instruments (parts): tabs, names, colours, the all-instruments score, the mixer, each part's notes and sound, save and open. Start the app first (npm run web). */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -40,7 +40,9 @@ const settle = () => page.waitForTimeout(300);
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const tab = (name) => page.getByRole('tab', { name, exact: true }).first();
 const parts = () => page.evaluate(() => { const ed = window.sos.editor(); return { names: ed.score.tracks.map((t) => t.name), colors: ed.score.tracks.map((t) => t.color), part: ed.part, notes: ed.score.tracks.map((t) => t.measures.flatMap((m) => m.events).length), measures: ed.score.tracks.map((t) => t.measures.length) }; });
-const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
+const css = (v) => page.evaluate((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(), v);
+const primary = () => css('--primary');
+const glow = () => css('--glow');
 const check = async (name, fn) => {
 	await fn();
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/p-${name.replace(/\W+/g, '-')}.png` });
@@ -48,12 +50,13 @@ const check = async (name, fn) => {
 };
 
 try {
-	await check('the first instrument is the cyan one', async () => {
+	await check('the first instrument uses the theme\'s own glow', async () => {
 		assert.deepEqual((await parts()).names, ['Guitar']);
-		assert.equal(await primary(), '#18d8fc');
+		assert.equal(await glow(), await css('--glow-theme'));
 	});
 
-	await check('+ Instrument adds a neon pink part and switches to it; the parts keep the same measures', async () => {
+	await check('+ Instrument adds a pink part and switches to it; the Synth Engine glows pink, the primary colour stays', async () => {
+		const before = await primary();
 		await page.evaluate(() => { const ed = window.sos.editor(); ed.entryDur = { n: 1, d: 4 }; for (const l of 'CDEFGABC') ed.letter(l); });
 		await page.getByRole('button', { name: '+ Instrument' }).first().click();
 		await settle();
@@ -61,7 +64,8 @@ try {
 		assert.deepEqual(p.names, ['Guitar', 'Instrument 2']);
 		assert.equal(p.part, 1);
 		assert.deepEqual(p.measures, [2, 2]);
-		assert.equal(await primary(), '#ff3ec8');
+		assert.equal(await primary(), before);
+		assert.equal(await glow(), await css('--inst-2'));
 	});
 
 	await check('clicking the current name renames it; the swatch picks a colour', async () => {
@@ -75,7 +79,7 @@ try {
 		await page.getByRole('option', { name: 'Colour 3', exact: true }).click();
 		await settle();
 		assert.equal((await parts()).colors[1], 2);
-		assert.equal(await primary(), '#9dff3a');
+		assert.equal(await glow(), await css('--inst-3'));
 	});
 
 	await check('notes go into the part being edited; the other part keeps its own', async () => {
@@ -87,7 +91,86 @@ try {
 		await tab('Guitar').click();
 		await settle();
 		assert.equal((await parts()).part, 0);
-		assert.equal(await primary(), '#18d8fc');
+		assert.equal(await glow(), await css('--glow-theme'));
+	});
+
+	await check('instrument colours are neon in the dark theme and darker in the light one', async () => {
+		const at = async (theme) => {
+			await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+			return page.evaluate(() => {
+				const d = document.createElement('div');
+				d.style.color = 'var(--inst-2)';
+				document.body.append(d);
+				const c = getComputedStyle(d).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+				d.remove();
+				return c.reduce((a, b) => a + b, 0);
+			});
+		};
+		const dark = await at('dark');
+		const light = await at('light');
+		assert.ok(light < dark * 0.85, `light ${light} vs dark ${dark}`);
+		await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+	});
+
+	await check('All instruments stacks every staff with its colour bar; a click on a staff edits that instrument', async () => {
+		await page.getByRole('button', { name: 'All instruments' }).click();
+		await page.waitForTimeout(600);
+		const bars = await page.locator('.staff-bar').evaluateAll((els) => els.map((e) => ({ name: e.title, y: e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2 })));
+		assert.deepEqual(bars.map((b) => b.name).slice(0, 2), ['Guitar', 'Bass']);
+		// A colour bar switches to its instrument.
+		await page.getByRole('button', { name: 'Edit Bass' }).first().click();
+		await settle();
+		assert.equal((await parts()).part, 1);
+		await page.getByRole('button', { name: 'Edit Guitar' }).first().click();
+		await settle();
+		assert.equal((await parts()).part, 0);
+		// Clicking into Bass's staff past its notes: switches to Bass and places a note there, as a click does.
+		await page.mouse.click(700, bars[1].y);
+		await settle();
+		assert.equal((await parts()).part, 1);
+		assert.deepEqual((await parts()).notes, [8, 3]);
+		await page.keyboard.press(`${mod}+z`);
+		await settle();
+		assert.deepEqual((await parts()).notes, [8, 2]);
+		await page.getByRole('button', { name: 'This instrument' }).click();
+		await page.waitForTimeout(500);
+		assert.equal(await page.locator('.staff-bar').count(), 1);
+	});
+
+	await check('the Mixer sets each instrument\'s level, pan, mute and solo', async () => {
+		await page.getByRole('button', { name: 'Mixer', exact: true }).click();
+		await settle();
+		const strip = page.locator('.mixer .row').nth(1);
+		const level = strip.getByRole('slider', { name: 'Level' });
+		await level.focus();
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('ArrowDown');
+		await strip.getByRole('button', { name: 'M', exact: true }).click();
+		await settle();
+		const t = await page.evaluate(() => window.sos.editor().score.tracks[1]);
+		assert.ok(t.volume < 0, `level down: ${t.volume}`);
+		assert.equal(t.mute, true);
+		await strip.getByRole('button', { name: 'M', exact: true }).click();
+		// Its name: a click edits that instrument, a second renames it (Esc cancels, Enter keeps).
+		const name = () => page.evaluate(() => window.sos.editor().score.tracks[1].name);
+		const before = await name();
+		const part = () => page.evaluate(() => window.sos.editor().part);
+		await page.evaluate(() => window.sos.editor().setPart(0));
+		await strip.locator('button.name').click();
+		assert.equal(await part(), 1);
+		await strip.locator('button.name').click();
+		await strip.getByRole('textbox', { name: 'Instrument name' }).fill('Lead');
+		await page.keyboard.press('Escape');
+		assert.equal(await name(), before);
+		await strip.locator('button.name').click();
+		await strip.getByRole('textbox', { name: 'Instrument name' }).fill('Lead');
+		await page.keyboard.press('Enter');
+		assert.equal(await name(), 'Lead');
+		assert.equal(await tab('Lead').count(), 1, 'the tab shows the new name');
+		await strip.locator('button.name').click();
+		await strip.getByRole('textbox', { name: 'Instrument name' }).fill(before);
+		await page.keyboard.press('Enter');
+		await page.getByRole('button', { name: 'Mixer', exact: true }).click();
 	});
 
 	await check('each instrument has its own sound on the Synth Engine page', async () => {
@@ -128,6 +211,16 @@ try {
 		await tab('Bass').click();
 		await settle();
 		assert.equal(await page.evaluate(() => window.sos.synth.patch.preset), 'Saw Synth');
+	});
+
+	await check('six instruments at most', async () => {
+		for (let i = 0; i < 4; i++) await page.getByRole('button', { name: '+ Instrument' }).first().click();
+		await settle();
+		assert.equal((await parts()).names.length, 6);
+		assert.equal(await page.getByRole('button', { name: '+ Instrument' }).first().isDisabled(), true);
+		for (let i = 0; i < 4; i++) await page.keyboard.press(`${mod}+z`);
+		await settle();
+		assert.equal((await parts()).names.length, 2);
 	});
 
 	await check('removing an instrument can be undone', async () => {

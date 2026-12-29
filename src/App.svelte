@@ -9,12 +9,14 @@
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
 	import SynthWindow from './ui/synth/SynthWindow.svelte';
-	import { initSynth, selectSound } from './ui/synth/synth.svelte';
+	import { initSynth, selectSound, applyMix } from './ui/synth/synth.svelte';
+	import { player } from './ui/player';
 	import InstrumentTabs from './ui/InstrumentTabs.svelte';
 	import { INSTRUMENT_COLORS } from './engine/model';
 	import RecordingPanel from './ui/panels/RecordingPanel.svelte';
 	import VelocityPanel from './ui/panels/VelocityPanel.svelte';
 	import TuningPanel from './ui/panels/TuningPanel.svelte';
+	import MixerPanel from './ui/panels/MixerPanel.svelte';
 	import RenderPanel from './ui/panels/RenderPanel.svelte';
 	import { handleKey, menuAction } from './ui/keys';
 	import { host } from './ui/platform';
@@ -26,7 +28,8 @@
 	// Side tabs: one open at a time. Recording holds the recording and velocity settings.
 	const panelList = [
 		{ id: 'recording', label: 'Recording' },
-		{ id: 'tuning', label: 'Tuning' }
+		{ id: 'tuning', label: 'Tuning' },
+		{ id: 'mixer', label: 'Mixer' }
 	] as const;
 
 	const scoreTab = $derived(app.tab === 'notate' || app.tab === 'tab');
@@ -37,14 +40,19 @@
 	});
 	const anyPanel = $derived(!!app.render || app.panel !== null);
 
-	// The part being edited: its sound on the Synth Engine page, and its colour as the app's primary colour.
+	// The part being edited: its sound on the Synth Engine page, and its colour as that page's glow (the theme's
+	// own glow for the first colour). The theme's primary colour stays.
 	$effect(() => {
 		void app.rev;
 		const ed = editor();
 		const t = ed.track;
 		selectSound(t.id);
 		const c = (t.color ?? ed.part) % INSTRUMENT_COLORS;
-		document.documentElement.style.setProperty('--primary', `var(--inst-${c + 1})`);
+		applyMix();
+		player.setGuitarVolume();
+		const root = document.documentElement.style;
+		if (c === 0) root.removeProperty('--glow');
+		else root.setProperty('--glow', `var(--inst-${c + 1})`);
 	});
 
 	onMount(() => {
@@ -113,7 +121,23 @@
 		{#if scoreTab}
 			<div inert={!!app.render || !!app.recording}>
 				<Palette />
-				<div class="parts"><InstrumentTabs /></div>
+				<div class="parts">
+					<InstrumentTabs />
+					{#if app.rev >= 0 && editor().score.tracks.length > 1}
+						<div class="view" role="group" aria-label="Score shows">
+							{#each [{ id: 'part', label: 'This instrument' }, { id: 'all', label: 'All instruments' }] as const as v (v.id)}
+								<button
+									aria-pressed={app.settings.scoreView === v.id}
+									onmousedown={(e) => e.preventDefault()}
+									onclick={() => {
+										app.settings.scoreView = v.id;
+										saveSettings();
+									}}>{v.label}</button
+								>
+							{/each}
+						</div>
+					{/if}
+				</div>
 			</div>
 		{/if}
 	</header>
@@ -147,6 +171,8 @@
 							<VelocityPanel />
 						{:else if app.panel === 'tuning'}
 							<TuningPanel />
+						{:else if app.panel === 'mixer'}
+							<MixerPanel />
 						{/if}
 					</div>
 				{/if}
@@ -170,9 +196,21 @@
 
 <style>
 	.parts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2xs);
 		padding: var(--space-3xs) var(--space-s-l);
 		background: var(--surface);
 		border-bottom: var(--hair) solid var(--border);
+	}
+	.view {
+		display: flex;
+		gap: var(--space-3xs);
+	}
+	.view button {
+		border-width: var(--hair);
 	}
 	.app {
 		height: 100vh;

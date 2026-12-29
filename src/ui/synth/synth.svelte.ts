@@ -22,6 +22,7 @@ import {
 	type Env
 } from '../../audio/patch';
 import { app, editor } from '../state.svelte';
+import { partGain } from '../../engine/model';
 import type { SongSound } from '../platform';
 import { addSample, fileNameFor, readFile, writePreset } from './library';
 import { library, sampleName, type PresetEntry } from './library.svelte';
@@ -102,6 +103,12 @@ export const playback = new Playback(
 	},
 	() => [...sounds.values()].map((s) => s.engine)
 );
+
+/** The mixer's levels and pans, onto every part's engine. */
+export function applyMix() {
+	const score = editor().score;
+	for (const t of score.tracks) soundFor(t.id).engine.setMix(partGain(score, t), t.pan ?? 0);
+}
 
 /** Shows another instrument's sound on the Synth Engine page (the part being edited). */
 export function selectSound(trackId: string) {

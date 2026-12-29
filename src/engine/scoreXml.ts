@@ -1,6 +1,6 @@
 import { parse as parseFrac, toString as fracStr } from './fraction';
 import type { Measure, NoteEvent, Pitch, Score, ScoreEvent, TempoChange, Tech, Track } from './model';
-import { newId, INSTRUMENT_COLORS } from './model';
+import { newId, INSTRUMENT_COLORS, MIX_MIN_DB, MIX_MAX_DB } from './model';
 import { parseGroup, parseTime, groupingToString, timeToString } from './meter';
 import { parseKey, keyToString } from './pitch';
 import { findPreset, type TuningDef } from './tunings';
@@ -50,6 +50,12 @@ function readTrack(n: XmlNode): Track {
 		measures: n.children.filter((c) => c.name === 'measure').map(readMeasure)
 	};
 	if (Number.isInteger(color) && color >= 0 && color < INSTRUMENT_COLORS) t.color = color;
+	const vol = Number(n.attrs.volume);
+	if (n.attrs.volume !== undefined && Number.isFinite(vol)) t.volume = Math.max(MIX_MIN_DB, Math.min(MIX_MAX_DB, vol));
+	const pan = Number(n.attrs.pan);
+	if (n.attrs.pan !== undefined && Number.isFinite(pan)) t.pan = Math.max(-1, Math.min(1, pan));
+	if (n.attrs.mute === 'true') t.mute = true;
+	if (n.attrs.solo === 'true') t.solo = true;
 	return t;
 }
 
@@ -145,7 +151,9 @@ function num(s: string, what: string): number {
 
 // ───────────────────────── writing ─────────────────────────
 
-export function writeScore(score: Score): string {
+/** `mix: false` leaves out the mixer (level, pan, mute, solo), e.g. to tell whether the music itself changed. */
+export function writeScore(score: Score, opts: { mix?: boolean } = {}): string {
+	const mix = opts.mix ?? true;
 	const root = el('score', { version: score.version }, [
 		...score.tunings.map((t) =>
 			el('tuning', {
@@ -155,7 +163,19 @@ export function writeScore(score: Score): string {
 				strings: t.strings.join(' ')
 			})
 		),
-		...score.tracks.map((t) => el('track', { name: t.name, tuning: t.tuning, color: t.color }, t.measures.map(writeMeasure)))
+		...score.tracks.map((t) => el(
+				'track',
+				{
+					name: t.name,
+					tuning: t.tuning,
+					color: t.color,
+					volume: (mix && t.volume) || undefined,
+					pan: (mix && t.pan) || undefined,
+					mute: mix && t.mute,
+					solo: mix && t.solo
+				},
+				t.measures.map(writeMeasure)
+			))
 	]);
 	return `${writeXml(root)}\n`;
 }

@@ -457,12 +457,13 @@ Below the sampler on the Synth Engine page, acting on the waveform synth and sam
 
 ### Instruments
 
-A song can have several instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound; meter, key and tempo are shared, so every part has the same measures.
+A song can have up to six instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound (a new one starts on Piano); meter, key and tempo are shared, so every part has the same measures.
 
 - **Instrument tabs:** above Preset on the Synth Engine page, and under the toolbar in Notate and Tab. Click a tab to edit that instrument; click the current one's name to rename it; the swatch to its right picks one of 32 colours; × removes it (undoable); + Instrument adds one.
-- **Colour:** the instrument being edited sets the app's primary colour. The first is cyan (#18d8fc), the second neon pink, then other bright colours. The rest of the theme stays.
-- **Notate and Tab** show the instrument being edited; every instrument plays.
-- **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning` and `color`) and synth.json (one patch per instrument).
+- **Colour:** the instrument being edited colours the Synth Engine (its glowing displays, knobs and highlights), not the theme: the theme's primary colour stays. The first instrument is each theme's own glow (cyan in Light); the others are neon in the dark theme and the same hues, darker, in the light themes.
+- **Score:** "This instrument" shows the one being edited (the tabs switch between the instruments' sheets); "All instruments" stacks every part as a full score. Each staff has a bar in its instrument's colour beside it; clicking a staff edits that instrument.
+- **Mixer:** a side tab beside Recording and Tuning, with each instrument's level (−∞ … +6 dB), pan, mute and solo. Part of the song, not of an instrument's sound.
+- **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning`, `color` and the mixer's `volume`, `pan`, `mute`, `solo`) and synth.json (one patch per instrument).
 
 ### Sample start
 

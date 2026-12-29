@@ -2,10 +2,10 @@
 	/**
 	 * The song's instruments (parts), one tab each: click one to edit it (its notes in Notate and Tab, its sound
 	 * on the Synth Engine page). Click the current one's name to rename it; the swatch picks its colour, which
-	 * becomes the app's primary colour while it is current.
+	 * colours the Synth Engine while it is current, its staff's bar in the score, and its mixer strip.
 	 */
 	import { app, editor, say, isMac } from './state.svelte';
-	import { INSTRUMENT_COLORS } from '../engine/model';
+	import { INSTRUMENT_COLORS, MAX_PARTS } from '../engine/model';
 
 	const parts = $derived.by(() => {
 		void app.rev;
@@ -105,7 +105,12 @@
 			{/if}
 		</div>
 	{/each}
-	<button class="add" title="Add an instrument" onclick={add}>+ Instrument</button>
+	<button
+		class="add"
+		disabled={parts.length >= MAX_PARTS}
+		title={parts.length >= MAX_PARTS ? `Up to ${MAX_PARTS} instruments` : 'Add an instrument'}
+		onclick={add}>+ Instrument</button
+	>
 </div>
 
 <style>

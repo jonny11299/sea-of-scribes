@@ -9,7 +9,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { app, say, editor, sound } from './state.svelte';
 import { soundBeat } from '../engine/adapter/alphatab';
 import type { Pitch } from '../engine/model';
-import { trackTuning } from '../engine/model';
+import { trackTuning, partGain } from '../engine/model';
 import { openStrings } from '../engine/tunings';
 import { partNotes, type SongEvent } from '../audio/song';
 import { engine, playback, synth, setOnEngineChange, partPlaysSynth } from './synth/synth.svelte';
@@ -149,10 +149,14 @@ export const player = {
 		api.changeTrackVolume([click], volume);
 		this.setGuitarVolume();
 	},
-	/** alphaTab's track for a part is silent while that part's Synth Engine plays it. */
+	/**
+	 * alphaTab's track for a part is silent while that part's Synth Engine plays it; a part on General MIDI plays
+	 * there at its mixer level.
+	 */
 	setGuitarVolume() {
-		const tracks = api?.score?.tracks.filter((t) => t.index < editor().score.tracks.length) ?? [];
-		tracks.forEach((t) => api!.changeTrackVolume([t], partPlaysSynth(t.index) ? 0 : 1));
+		const score = editor().score;
+		const tracks = api?.score?.tracks.filter((t) => t.index < score.tracks.length) ?? [];
+		tracks.forEach((t) => api!.changeTrackVolume([t], partPlaysSynth(t.index) ? 0 : partGain(score, score.tracks[t.index])));
 		if (!editor().score.tracks.some((_, i) => partPlaysSynth(i))) playback.stop();
 	}
 };

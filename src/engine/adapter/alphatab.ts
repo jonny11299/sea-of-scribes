@@ -50,8 +50,12 @@ export interface BeatRef {
 
 export interface AdapterResult {
 	score: alphaTab.model.Score;
-	/** Layout of the part drawn (`opts.part`). */
+	/** Layout of the part being edited (`opts.part`). */
 	layout: TrackLayout;
+	/** Every part's layout, by track index. */
+	layouts: TrackLayout[];
+	/** Which tracks are drawn, in staff order (set by whoever renders: the part being edited, or all of them). */
+	rendered: number[];
 	/** alphaTab beat id → our event. */
 	beatToEvent: Map<number, BeatRef>;
 	/** our event id → alphaTab beats drawing it (several when split by ties). */
@@ -123,7 +127,7 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 	if (opts.clickTrack) addClickTrack(s, layout, opts.accentGroups ?? true, score.tracks.length);
 
 	s.finish(settingsFor());
-	return { score: s, layout, beatToEvent, eventToBeats, warnings };
+	return { score: s, layout, layouts, rendered: [part], beatToEvent, eventToBeats, warnings };
 }
 
 /** One part as an alphaTab track. */
@@ -147,6 +151,8 @@ function addPart(
 	t.shortName = track.name.slice(0, 3);
 	t.playbackInfo.program = opts.program ?? (tuning.kind === 'bass' ? 33 : 29);
 	[t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel] = channelPair(index);
+	// Pan for General MIDI playback (0–16, 8 = centre); the level is set live by the player.
+	t.playbackInfo.balance = Math.round(8 + (track.pan ?? 0) * 8);
 	const staff = new m.Staff();
 	staff.showStandardNotation = opts.view !== 'tab';
 	staff.showTablature = opts.view !== 'notate';

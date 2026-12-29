@@ -75,6 +75,7 @@
 
 	/* Synth Engine displays: dark screens with a glowing trace, in every theme. */
 	--glow: #18d8fc;
+	--glow-theme: #18d8fc;
 	--screen: #0b0f14;
 	--screen-edge: #000000;
 	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
@@ -105,42 +106,74 @@
 	--hair: 1px;
 
 	/*
-	 * Instrument colours, the same in every theme. Each instrument (part) has one; the part being edited sets
-	 * --primary (App.svelte). The first is the Light theme's cyan, the second neon pink, then bright colours
-	 * spread round the wheel so neighbours differ.
+	 * Instrument colours. Each instrument (part) has one, and the one being edited colours the Synth Engine (its
+	 * --glow; App.svelte). The first is each theme's own glow. The others are neon in the dark theme and the same
+	 * hues mixed darker in the light ones, so they read on a pale page; the displays' screens are dark in every theme.
 	 */
-	--inst-1: #18d8fc;
-	--inst-2: #ff3ec8;
-	--inst-3: #9dff3a;
-	--inst-4: #ff8c1a;
-	--inst-5: #a66bff;
-	--inst-6: #ffe14a;
-	--inst-7: #3dffb0;
-	--inst-8: #ff4a5a;
-	--inst-9: #3d9bff;
-	--inst-10: #e83dff;
-	--inst-11: #d4ff3a;
-	--inst-12: #ff7a6b;
-	--inst-13: #1fe0c4;
-	--inst-14: #ffc23d;
-	--inst-15: #8c9cff;
-	--inst-16: #ff5c9a;
-	--inst-17: #4dff6e;
-	--inst-18: #ffa64d;
-	--inst-19: #6bd3ff;
-	--inst-20: #d97aff;
-	--inst-21: #f4ff6b;
-	--inst-22: #5cffe6;
-	--inst-23: #ff9a8c;
-	--inst-24: #4d6bff;
-	--inst-25: #ff3d7a;
-	--inst-26: #2ee05c;
-	--inst-27: #ffb000;
-	--inst-28: #c4a6ff;
-	--inst-29: #00e6e6;
-	--inst-30: #ff2bd6;
-	--inst-31: #ffcf8c;
-	--inst-32: #b0f2ff;
+	--neon-1: #18d8fc;
+	--neon-2: #ff3ec8;
+	--neon-3: #9dff3a;
+	--neon-4: #ff8c1a;
+	--neon-5: #a66bff;
+	--neon-6: #ffe14a;
+	--neon-7: #3dffb0;
+	--neon-8: #ff4a5a;
+	--neon-9: #3d9bff;
+	--neon-10: #e83dff;
+	--neon-11: #d4ff3a;
+	--neon-12: #ff7a6b;
+	--neon-13: #1fe0c4;
+	--neon-14: #ffc23d;
+	--neon-15: #8c9cff;
+	--neon-16: #ff5c9a;
+	--neon-17: #4dff6e;
+	--neon-18: #ffa64d;
+	--neon-19: #6bd3ff;
+	--neon-20: #d97aff;
+	--neon-21: #f4ff6b;
+	--neon-22: #5cffe6;
+	--neon-23: #ff9a8c;
+	--neon-24: #4d6bff;
+	--neon-25: #ff3d7a;
+	--neon-26: #2ee05c;
+	--neon-27: #ffb000;
+	--neon-28: #c4a6ff;
+	--neon-29: #00e6e6;
+	--neon-30: #ff2bd6;
+	--neon-31: #ffcf8c;
+	--neon-32: #b0f2ff;
+	--inst-1: var(--glow-theme);
+	--inst-2: color-mix(in oklab, var(--neon-2) 72%, #000000);
+	--inst-3: color-mix(in oklab, var(--neon-3) 72%, #000000);
+	--inst-4: color-mix(in oklab, var(--neon-4) 72%, #000000);
+	--inst-5: color-mix(in oklab, var(--neon-5) 72%, #000000);
+	--inst-6: color-mix(in oklab, var(--neon-6) 72%, #000000);
+	--inst-7: color-mix(in oklab, var(--neon-7) 72%, #000000);
+	--inst-8: color-mix(in oklab, var(--neon-8) 72%, #000000);
+	--inst-9: color-mix(in oklab, var(--neon-9) 72%, #000000);
+	--inst-10: color-mix(in oklab, var(--neon-10) 72%, #000000);
+	--inst-11: color-mix(in oklab, var(--neon-11) 72%, #000000);
+	--inst-12: color-mix(in oklab, var(--neon-12) 72%, #000000);
+	--inst-13: color-mix(in oklab, var(--neon-13) 72%, #000000);
+	--inst-14: color-mix(in oklab, var(--neon-14) 72%, #000000);
+	--inst-15: color-mix(in oklab, var(--neon-15) 72%, #000000);
+	--inst-16: color-mix(in oklab, var(--neon-16) 72%, #000000);
+	--inst-17: color-mix(in oklab, var(--neon-17) 72%, #000000);
+	--inst-18: color-mix(in oklab, var(--neon-18) 72%, #000000);
+	--inst-19: color-mix(in oklab, var(--neon-19) 72%, #000000);
+	--inst-20: color-mix(in oklab, var(--neon-20) 72%, #000000);
+	--inst-21: color-mix(in oklab, var(--neon-21) 72%, #000000);
+	--inst-22: color-mix(in oklab, var(--neon-22) 72%, #000000);
+	--inst-23: color-mix(in oklab, var(--neon-23) 72%, #000000);
+	--inst-24: color-mix(in oklab, var(--neon-24) 72%, #000000);
+	--inst-25: color-mix(in oklab, var(--neon-25) 72%, #000000);
+	--inst-26: color-mix(in oklab, var(--neon-26) 72%, #000000);
+	--inst-27: color-mix(in oklab, var(--neon-27) 72%, #000000);
+	--inst-28: color-mix(in oklab, var(--neon-28) 72%, #000000);
+	--inst-29: color-mix(in oklab, var(--neon-29) 72%, #000000);
+	--inst-30: color-mix(in oklab, var(--neon-30) 72%, #000000);
+	--inst-31: color-mix(in oklab, var(--neon-31) 72%, #000000);
+	--inst-32: color-mix(in oklab, var(--neon-32) 72%, #000000);
 }
 
 [data-theme='dark'] {
@@ -159,6 +192,39 @@
 	--a-visited: #dd00dd;
 
 	--glow: #4cd3ff;
+	--glow-theme: #4cd3ff;
+	/* Instrument colours at full neon. */
+	--inst-2: var(--neon-2);
+	--inst-3: var(--neon-3);
+	--inst-4: var(--neon-4);
+	--inst-5: var(--neon-5);
+	--inst-6: var(--neon-6);
+	--inst-7: var(--neon-7);
+	--inst-8: var(--neon-8);
+	--inst-9: var(--neon-9);
+	--inst-10: var(--neon-10);
+	--inst-11: var(--neon-11);
+	--inst-12: var(--neon-12);
+	--inst-13: var(--neon-13);
+	--inst-14: var(--neon-14);
+	--inst-15: var(--neon-15);
+	--inst-16: var(--neon-16);
+	--inst-17: var(--neon-17);
+	--inst-18: var(--neon-18);
+	--inst-19: var(--neon-19);
+	--inst-20: var(--neon-20);
+	--inst-21: var(--neon-21);
+	--inst-22: var(--neon-22);
+	--inst-23: var(--neon-23);
+	--inst-24: var(--neon-24);
+	--inst-25: var(--neon-25);
+	--inst-26: var(--neon-26);
+	--inst-27: var(--neon-27);
+	--inst-28: var(--neon-28);
+	--inst-29: var(--neon-29);
+	--inst-30: var(--neon-30);
+	--inst-31: var(--neon-31);
+	--inst-32: var(--neon-32);
 	--screen: #07090c;
 	--screen-edge: #2a2f36;
 	--knob-cap: #1d1f26;
@@ -203,6 +269,7 @@
 	--font-scale: 1.1;
 
 	--glow: #f2b04b;
+	--glow-theme: #f2b04b;
 	--screen: #1c130a;
 	--screen-edge: #814718;
 	--screen-text: #e9d9b4;

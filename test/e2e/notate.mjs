@@ -147,7 +147,7 @@ try {
 		await press('Space');
 		assert.equal((await state()).playing, false);
 	});
-	await check('chords: Alt+3 adds a third above; Mod+click adds the clicked pitch, again takes it out', async () => {
+	await check('chords: Alt+3 adds a third above; a click above the heads adds that pitch (ghost first), Mod+click on it takes it out, a click on a head selects', async () => {
 		const chord = () => page.evaluate(() => { const ed = window.sos.editor(); const o = [64, 59, 55, 50, 45, 40]; return ed.cursorEvent().pitches.map((q) => o[q.str - 1] + q.fret).sort((a, b) => a - b); });
 		await page.evaluate(() => { const ed = window.sos.editor(); ed.entryDur = { n: 1, d: 2 }; ed.letter('C'); ed.left(); });
 		await settle();
@@ -164,13 +164,20 @@ try {
 				.map((l) => l.y);
 			return { c: { x: r.x + r.width / 2 }, staffTop: Math.min(...ys) };
 		});
-		await page.keyboard.down(mod);
+		await page.mouse.move(c.x, staffTop + 1);
+		assert.equal(await page.locator('.ghost-head').count(), 1, 'ghost over the chord');
+		assert.equal(await page.locator('.ghost-label').textContent(), 'F4');
 		await page.mouse.click(c.x, staffTop + 1);
-		await page.keyboard.up(mod);
 		await settle();
 		const added = await chord();
 		assert.equal(added.length, 3, `F added: ${added}`);
 		assert.equal(added[2] % 12, 5);
+		// Now on F's head: no ghost, and a plain click only selects.
+		await page.mouse.move(c.x, staffTop + 2);
+		assert.equal(await page.locator('.ghost-head').count(), 0, 'no ghost on a head');
+		await page.mouse.click(c.x, staffTop + 1);
+		await settle();
+		assert.equal((await chord()).length, 3);
 		await page.keyboard.down(mod);
 		await page.mouse.click(c.x, staffTop + 1);
 		await page.keyboard.up(mod);

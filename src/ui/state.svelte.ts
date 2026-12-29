@@ -41,6 +41,8 @@ export interface Settings {
 	soundOnEdit: boolean;
 	/** Moving displays, transitions and a gliding playhead. Off, nothing redraws just to move. */
 	animations: boolean;
+	/** Notate and Tab: the instrument being edited, or every instrument stacked as a full score. */
+	scoreView: 'part' | 'all';
 }
 
 export const ZOOMS = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -66,7 +68,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	customTunings: [],
 	showAdditiveTime: false,
 	soundOnEdit: true,
-	animations: false
+	animations: false,
+	scoreView: 'part'
 };
 
 const KEY = 'sos.settings.v1';
@@ -84,7 +87,7 @@ function loadSettings(): Settings {
 export const app = $state({
 	tab: 'notate' as WindowTab,
 	/** The open side tab, if any. */
-	panel: null as 'recording' | 'tuning' | null,
+	panel: null as 'recording' | 'tuning' | 'mixer' | null,
 	settings: loadSettings(),
 	rev: 0,
 	project: { dir: null as string | null, name: 'Untitled' },

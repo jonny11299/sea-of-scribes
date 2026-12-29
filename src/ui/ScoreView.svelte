@@ -5,11 +5,13 @@
 	import { player } from './player';
 	import { toAlphaTab, type AdapterResult } from '../engine/adapter/alphatab';
 	import { groupingToString } from '../engine/meter';
-	import { clickTarget, pitchAt, stringAt, type ClickTarget } from './hit';
+	import { clickTarget, onHead, pitchAt, stringAt, type ClickTarget } from './hit';
 	import { locate } from '../engine/tree';
+	import { trackTuning, INSTRUMENT_COLORS } from '../engine/model';
 	import { midiToName } from '../engine/pitch';
 	import { toString as fracStr } from '../engine/fraction';
 	import { bootDone } from './boot';
+	import { partPlaysSynth } from './synth/synth.svelte';
 
 	let { view, active }: { view: 'notate' | 'tab'; active: boolean } = $props();
 
@@ -34,8 +36,15 @@
 		return editor().track.measures.every((m) => !m.events.length);
 	});
 	let fillMarks = $state<{ x: number; y: number; text: string; over: boolean }[]>([]);
+	const allParts = $derived(app.settings.scoreView === 'all');
+	/** The layout of the part being edited (in All, the part can change without a redraw). */
+	const partLayout = () => (result ? (result.layouts[editor().part] ?? result.layout) : null);
+	/** Which staff (in a system) is the part being edited. */
+	const partStaff = () => Math.max(0, result?.rendered.indexOf(editor().part) ?? 0);
+	/** A coloured bar beside each staff: which instrument it is. */
+	let staffBars = $state<{ key: string; x: number; y: number; h: number; color: number; name: string; track: number; active: boolean }[]>([]);
 	/** Clickable key and time signatures, found among alphaTab's drawn glyphs. */
-	let sigAreas = $state<{ index: number; kind: 'key' | 'time'; x: number; y: number; w: number; h: number }[]>([]);
+	let sigAreas = $state<{ index: number; staff: number; kind: 'key' | 'time'; x: number; y: number; w: number; h: number }[]>([]);
 	/** Barlines between measures, for the + and ≡ buttons. `index` is the measure after the barline. */
 	let barlines = $state<{ index: number; x: number; y: number; h: number; last: boolean }[]>([]);
 	let barMenu = $state<number | null>(null);
@@ -126,6 +135,7 @@
 			if (!api) return;
 			const score = preview() ?? editor().score;
 			const part = Math.min(editor().part, score.tracks.length - 1);
+			const tracks = allParts ? score.tracks.map((_, i) => i) : [part];
 			try {
 				result = toAlphaTab(score, {
 					part,
@@ -140,8 +150,9 @@
 				applyAnimations(api.settings);
 				api.settings.display.scale = app.settings.zoom;
 				api.updateSettings();
-				// Only the part being edited is drawn; every part plays.
-				api.renderScore(result.score, [part]);
+				// The part being edited, or every part stacked; every part plays either way.
+				result.rendered = tracks;
+				api.renderScore(result.score, tracks);
 				player.setClick(app.settings.metronome, app.settings.metronomeVolume);
 			} catch (e) {
 				say(`Can't draw the score: ${e instanceof Error ? e.message : e}`);
@@ -154,8 +165,12 @@
 	let lastKey = '';
 	$effect(() => {
 		void app.rev;
-		const key = `${editor().part}|${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}|${app.settings.animations}`;
-		const xml = app.previewOn ? '' : editor().toXml();
+		// In All, switching parts needs no redraw: every part is drawn already.
+		const key = `${allParts ? 'all' : editor().part}|${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}|${app.settings.animations}`;
+		// The mixer doesn't change the drawing; only a General MIDI part's pan needs alphaTab's playback rebuilt.
+		const ed = editor();
+		const gmPans = ed.score.tracks.map((t, i) => (partPlaysSynth(i) ? '' : (t.pan ?? 0))).join(',');
+		const xml = app.previewOn ? '' : ed.toXml({ mix: false }) + gmPans;
 		if (xml !== lastXml || key !== lastKey) {
 			lastXml = xml;
 			lastKey = key;
@@ -197,7 +212,8 @@
 		const ed = editor();
 		const ids = ed.selectedIds();
 		const beat = result?.eventToBeats.get(ids[0])?.[0];
-		const last = result?.layout.measures[result.layout.measures.length - 1].beats.at(-1);
+		const lay = partLayout();
+		const last = lay?.measures[lay.measures.length - 1].beats.at(-1);
 		return beat && (ids.length > 1 || last?.event.id !== ids[0]) ? beat.absolutePlaybackStart : 0;
 	}
 
@@ -211,10 +227,13 @@
 			fillMarks = [];
 			barlines = [];
 			sigAreas = [];
+			staffBars = [];
 			return;
 		}
 		const ed = editor();
 		const ids = ed.selectedIds();
+		const k = partStaff();
+		const lay = partLayout()!;
 		// Range: one translucent rectangle per staff system.
 		const rects: Rect[] = [];
 		if (ids.length > 1) {
@@ -244,27 +263,29 @@
 		if (ed.cursor.id) {
 			const bb = boundsOf(ed.cursor.id)[0];
 			if (bb) {
-				// Full height of the bar, so notes above or below the staff stay inside the box.
-				const bar = bb.barBounds.masterBarBounds.visualBounds;
+				// Full height of the bar, so notes above or below the staff stay inside the box (in All, of the
+				// part's own staff, so the cursor shows which instrument it is in).
+				const bar = allParts ? bb.barBounds.visualBounds : bb.barBounds.masterBarBounds.visualBounds;
 				cursorRect = { x: bb.visualBounds.x - 4, y: bar.y, w: bb.visualBounds.w + 8, h: bar.h };
 				if (view === 'tab') stringRect = stringBox(bb.barBounds.visualBounds, bb.visualBounds.x + bb.visualBounds.w / 2);
 			}
 		} else {
 			const mb = lookup.findMasterBarByIndex(ed.cursor.measure);
 			if (mb) {
-				const ml = result.layout.measures[ed.cursor.measure];
+				const ml = lay.measures[ed.cursor.measure];
 				const lastBeat = ml?.beats[ml.beats.length - 1];
 				const lastBounds = lastBeat ? boundsOf(lastBeat.event.id).filter((b) => b.barBounds.masterBarBounds === mb).pop() : undefined;
-				const x = lastBounds ? lastBounds.visualBounds.x + lastBounds.visualBounds.w + 4 : (mb.bars[0]?.beats[0]?.visualBounds.x ?? mb.visualBounds.x + 24) + 4;
-				cursorRect = { x, y: mb.visualBounds.y, w: 3, h: mb.visualBounds.h };
-				const staff = mb.bars[0]?.visualBounds;
+				const x = lastBounds ? lastBounds.visualBounds.x + lastBounds.visualBounds.w + 4 : (mb.bars[k]?.beats[0]?.visualBounds.x ?? mb.visualBounds.x + 24) + 4;
+				const box = allParts ? (mb.bars[k]?.visualBounds ?? mb.visualBounds) : mb.visualBounds;
+				cursorRect = { x, y: box.y, w: 3, h: box.h };
+				const staff = mb.bars[k]?.visualBounds;
 				if (view === 'tab' && staff) stringRect = stringBox(staff, x + 1);
 			}
 		}
 		// Grouping labels where the grouping changes; fill warnings.
 		const labels: typeof barLabels = [];
 		const marks: typeof fillMarks = [];
-		for (const ml of result.layout.measures) {
+		for (const ml of lay.measures) {
 			const mb = lookup.findMasterBarByIndex(ml.index);
 			if (!mb) continue;
 			const r = ml.resolved;
@@ -276,7 +297,7 @@
 			if (ml.fill !== 'full' && ml.beats.length > 0) {
 				marks.push({
 					x: mb.visualBounds.x + mb.visualBounds.w - 4,
-					y: mb.visualBounds.y,
+					y: allParts ? (mb.bars[k]?.visualBounds.y ?? mb.visualBounds.y) : mb.visualBounds.y,
 					text: `${ml.fill === 'overfull' ? '+' : '−'}${fracStr(ml.delta)}`,
 					over: ml.fill === 'overfull'
 				});
@@ -286,13 +307,27 @@
 		fillMarks = marks;
 		const lines: typeof barlines = [];
 		const count = result.layout.measures.length;
-		for (const sys of lookup.staffSystems)
+		const bars: typeof staffBars = [];
+		const tracks = ed.score.tracks;
+		lookup.staffSystems.forEach((sys, si) => {
 			for (const mb of sys.bars) {
-				const staff = mb.bars[0]?.visualBounds;
-				if (!staff) continue;
-				lines.push({ index: mb.index + 1, x: mb.visualBounds.x + mb.visualBounds.w, y: staff.y, h: staff.h, last: mb.index === count - 1 });
+				const first = mb.bars[0]?.visualBounds;
+				const lastStaff = mb.bars[mb.bars.length - 1]?.visualBounds;
+				if (!first || !lastStaff) continue;
+				// Across every staff of the system.
+				lines.push({ index: mb.index + 1, x: mb.visualBounds.x + mb.visualBounds.w, y: first.y, h: lastStaff.y + lastStaff.h - first.y, last: mb.index === count - 1 });
 			}
+			const mb = sys.bars[0];
+			mb?.bars.forEach((b, j) => {
+				const t = result!.rendered[j];
+				const tr = tracks[t];
+				if (!tr) return;
+				const v = b.visualBounds;
+				bars.push({ key: `${si}-${j}`, x: mb.visualBounds.x, y: v.y, h: v.h, color: tr.color ?? t % INSTRUMENT_COLORS, name: tr.name, track: t, active: t === ed.part });
+			});
+		});
 		barlines = lines;
+		staffBars = bars;
 		// Keep the cursor in view.
 		if (cursorRect && scroller) {
 			const offset = host.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -339,8 +374,8 @@
 		}
 		const areas: typeof sigAreas = [];
 		for (const sys of lookup.staffSystems)
-			for (const mb of sys.bars) {
-				const bar = mb.bars[0];
+			for (const mb of sys.bars)
+				for (const [j, bar] of mb.bars.entries()) {
 				const staff = bar?.visualBounds;
 				if (!staff) continue;
 				const end = bar.beats[0]?.realBounds.x ?? mb.visualBounds.x + mb.visualBounds.w;
@@ -353,17 +388,17 @@
 				const timeLeft = time.length ? Math.min(...time.map((g) => g.x)) : end;
 				if (time.length) {
 					const right = Math.max(...time.map((g) => g.x + g.w));
-					areas.push({ index: mb.index, kind: 'time', x: timeLeft - 2, y: staff.y, w: right - timeLeft + 4, h: staff.h });
+					areas.push({ index: mb.index, staff: j, kind: 'time', x: timeLeft - 2, y: staff.y, w: right - timeLeft + 4, h: staff.h });
 				}
 				if (view === 'tab') continue; // tab has no key signature
 				if (accs.length) {
 					const left = Math.min(...accs.map((g) => g.x));
 					const right = Math.max(...accs.map((g) => g.x + g.w));
-					areas.push({ index: mb.index, kind: 'key', x: left - 2, y: staff.y, w: right - left + 4, h: staff.h });
+					areas.push({ index: mb.index, staff: j, kind: 'key', x: left - 2, y: staff.y, w: right - left + 4, h: staff.h });
 				} else if (clef) {
 					const gapL = clef.x + clef.w;
 					const w = Math.max(10, Math.min(14, timeLeft - gapL));
-					areas.push({ index: mb.index, kind: 'key', x: (gapL + timeLeft) / 2 - w / 2, y: staff.y, w, h: staff.h });
+					areas.push({ index: mb.index, staff: j, kind: 'key', x: (gapL + timeLeft) / 2 - w / 2, y: staff.y, w, h: staff.h });
 				}
 			}
 		sigAreas = areas;
@@ -376,16 +411,18 @@
 	}
 
 	/** What the mouse is over, and whether a click there places a note (past the end, or on a rest). */
-	function targetAt(e: MouseEvent): { t: ClickTarget; places: boolean; measure: number } | null {
+	function targetAt(e: MouseEvent): { t: ClickTarget; places: boolean; measure: number; adds: boolean } | null {
 		if (app.previewOn || app.recording || !api || !result) return null;
 		const lookup = api.renderer.boundsLookup;
 		if (!lookup) return null;
 		const box = host.getBoundingClientRect();
 		const t = clickTarget(lookup, result, e.clientX - box.left, e.clientY - box.top);
 		if (!t) return null;
-		if (t.kind === 'place') return { t, places: true, measure: t.measure };
-		const loc = locate(editor().track, t.eventId);
-		return { t, places: loc?.event.kind === 'rest', measure: loc?.measureIndex ?? 0 };
+		if (t.kind === 'place') return { t, places: true, measure: t.measure, adds: false };
+		const loc = locate(editor().score.tracks[t.track] ?? editor().track, t.eventId);
+		// Notate: in a note's column but off its heads, a click adds that pitch to the chord.
+		const adds = view === 'notate' && loc?.event.kind === 'note' && !onHead(t.staffY, t.heads);
+		return { t, places: loc?.event.kind === 'rest', measure: loc?.measureIndex ?? 0, adds };
 	}
 
 	function onMouseDown(e: MouseEvent) {
@@ -395,12 +432,19 @@
 		const { t } = hit;
 		const ed = editor();
 		ghost = null;
+		// In All, a click on another instrument's staff edits that instrument.
+		if (t.track !== ed.part) ed.setPart(t.track);
 		if (view === 'tab' && !e.shiftKey) ed.setString(stringAt(t.staffY, ed.tuning.strings.length));
 		const midi = () => (view === 'notate' ? pitchAt(t.staffY, ed.tuning.kind, ed.resolved()[hit.measure].key) : undefined);
-		// Mod+click on a note: add the clicked pitch to its chord (or take it out).
+		// Mod+click on a note: add the clicked pitch to its chord, or take it out (on a head).
 		if (t.kind === 'select' && view === 'notate' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
 			e.preventDefault();
 			ed.toggleChordPitch(midi()!, t.eventId);
+			return;
+		}
+		// A click above or below a note's heads adds that pitch to the chord; a click on a head selects.
+		if (t.kind === 'select' && hit.adds && !e.shiftKey) {
+			ed.toggleChordPitch(midi()!, t.eventId, true);
 			return;
 		}
 		if (t.kind === 'select') {
@@ -415,16 +459,16 @@
 
 	function onMouseMove(e: MouseEvent) {
 		const hit = e.buttons || e.shiftKey ? null : targetAt(e);
-		// With Mod held, a click on a note adds to its chord, so the ghost shows there too (Notate).
-		const chord = !!hit && view === 'notate' && (e.metaKey || e.ctrlKey) && hit.t.kind === 'select';
-		if (!hit?.places && !chord) {
+		// Off a note's heads a click adds to its chord, so the ghost shows there too (Notate).
+		if (!hit?.places && !hit?.adds) {
 			ghost = null;
 			return;
 		}
 		const { t } = hit;
 		const ed = editor();
+		const tuning = trackTuning(ed.score, ed.score.tracks[t.track] ?? ed.track);
 		if (view === 'tab') {
-			const n = ed.tuning.strings.length;
+			const n = tuning.strings.length;
 			const gap = t.staff.h / (n - 1);
 			ghost = { x: t.x, y: t.staff.y + (stringAt(t.staffY, n) - 1) * gap, space: gap, ledgers: [], label: '' };
 			return;
@@ -436,7 +480,7 @@
 		for (let k = -2; k >= n; k -= 2) ledgers.push(t.staff.y + k * step);
 		for (let k = 10; k <= n; k += 2) ledgers.push(t.staff.y + k * step);
 		const key = ed.resolved()[hit.measure]?.key ?? 0;
-		ghost = { x: t.x, y: t.staff.y + n * step, space: step * 2, ledgers, label: midiToName(pitchAt(t.staffY, ed.tuning.kind, key), key) };
+		ghost = { x: t.x, y: t.staff.y + n * step, space: step * 2, ledgers, label: midiToName(pitchAt(t.staffY, tuning.kind, key), key) };
 	}
 
 	function openMeterFor(index: number) {
@@ -508,7 +552,21 @@
 					<span class="ghost-label" style:left="{ghost.x + ghost.space * 1.6}px" style:top="{ghost.y}px">{ghost.label}</span>
 				{/if}
 			{/if}
-			{#each sigAreas as a (a.kind + a.index)}
+			{#each staffBars as b (b.key)}
+				<button
+					class="staff-bar"
+					class:active={b.active}
+					style:left="{b.x}px"
+					style:top="{b.y}px"
+					style:height="{b.h}px"
+					style:--inst="var(--inst-{b.color + 1})"
+					aria-label="Edit {b.name}"
+					title={b.name}
+					onmouseenter={() => (ghost = null)}
+					onclick={() => editor().setPart(b.track)}
+				></button>
+			{/each}
+			{#each sigAreas as a (`${a.kind}${a.index}-${a.staff}`)}
 				<button
 					class="sig-area"
 					style:left="{a.x}px"
@@ -614,6 +672,21 @@
 		position: absolute;
 		border: var(--line) solid var(--primary);
 		background: color-mix(in srgb, var(--primary) 30%, transparent);
+	}
+	/* Which instrument a staff is: a bar in its colour just left of the staff. */
+	.staff-bar {
+		position: absolute;
+		width: 5px;
+		transform: translateX(-12px);
+		padding: 0;
+		border: 0;
+		border-radius: 2px;
+		pointer-events: auto;
+		background: color-mix(in srgb, var(--inst) 55%, transparent);
+	}
+	.staff-bar.active,
+	.staff-bar:hover {
+		background: var(--inst);
 	}
 	/* Key and time signatures: a click opens their box. */
 	.sig-area {

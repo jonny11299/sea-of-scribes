@@ -10,7 +10,8 @@ import {
 	measure as newMeasure,
 	newId,
 	trackTuning,
-	cloneWithNewIds
+	cloneWithNewIds,
+	MAX_PARTS
 } from './model';
 import { layoutTrack, spaceLeft, realLength, type TrackLayout } from './layout';
 import { type ResolvedMeasure, parseMeterEntry, resolveMeasures, rotateGrouping } from './meter';
@@ -221,8 +222,27 @@ export class Editor {
 		});
 	}
 
+	/**
+	 * The mixer: level (dB), pan, mute, solo of part `i`. Marks the song unsaved but isn't an undo step (a
+	 * knob turned is many steps), and undoing other edits leaves the mix as it is.
+	 */
+	setMix(i: number, change: Partial<Pick<Track, 'volume' | 'pan' | 'mute' | 'solo'>>) {
+		const t = this.score.tracks[i];
+		if (!t) return;
+		for (const [k, v] of Object.entries(change) as [keyof typeof change, unknown][]) {
+			if (v === undefined || v === false || v === 0) delete t[k];
+			else (t as unknown as Record<string, unknown>)[k] = v;
+		}
+		this.dirty = true;
+		this.emit();
+	}
+
 	/** Adds a part after the others, with the tuning of the one being edited, and switches to it. */
 	addPart(color: number, name?: string) {
+		if (this.score.tracks.length >= MAX_PARTS) {
+			this.fail(`A song can have up to ${MAX_PARTS} instruments`);
+			return false;
+		}
 		return this.edit(() => {
 			const n = this.score.tracks.length + 1;
 			const t: Track = {
@@ -285,6 +305,16 @@ export class Editor {
 	}
 
 	private restore(s: Snapshot) {
+		// The mixer isn't undone: each part keeps the levels it has now.
+		const mix = new Map(this.score.tracks.map((t) => [t.id, { volume: t.volume, pan: t.pan, mute: t.mute, solo: t.solo }]));
+		for (const t of s.score.tracks) {
+			const m = mix.get(t.id);
+			if (!m) continue;
+			for (const k of ['volume', 'pan', 'mute', 'solo'] as const) {
+				if (m[k] === undefined) delete t[k];
+				else (t as unknown as Record<string, unknown>)[k] = m[k];
+			}
+		}
 		this.score = s.score;
 		this.cursor = s.cursor;
 		this.anchor = s.anchor;
@@ -371,8 +401,8 @@ export class Editor {
 		});
 	}
 
-	toXml(): string {
-		return writeScore(this.score);
+	toXml(opts: { mix?: boolean } = {}): string {
+		return writeScore(this.score, opts);
 	}
 
 	static fromXml(text: string): Editor {
@@ -733,13 +763,15 @@ export class Editor {
 	 * (a chord keeps at least one note). A rest becomes a note. The notes already there keep their strings when
 	 * they can; the chord is fingered again if the new note needs one of them.
 	 */
-	toggleChordPitch(midi: number, id: string | null = this.cursor.id) {
+	toggleChordPitch(midi: number, id: string | null = this.cursor.id, onlyAdd = false) {
 		const loc = id ? locate(this.track, id) : null;
 		if (!loc || loc.event.kind === 'tuplet') return;
 		if (loc.event.kind === 'rest') return this.placeOnRest(loc.event.id, 'notate', midi);
 		const note = loc.event;
 		const t = this.tuning;
 		const midis = note.pitches.map((p) => pitchOf(t, p));
+		// A click that only adds (one off the note heads) on a pitch the chord has, spelt another way: select it.
+		if (onlyAdd && midis.includes(midi)) return this.select(note.id);
 		let added = false;
 		this.edit(() => {
 			this.anchor = null;

@@ -32,7 +32,9 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: 'Click after the last note, or on a rest', does: 'Place a note at the pitch you clicked. A faint note under the mouse shows where it will go.', tab: 'Place an open-string note on the string you clicked.' },
 			{ keys: 'Click the key or time signature', does: 'Change it from that measure. With no sharps or flats, the key is the thin strip after the clef.', tab: 'Time signature only.' },
 			{ keys: 'Hover a barline', does: '+ adds a measure there; ≡ changes the time signature, key or tempo from the next measure.' },
-			{ keys: 'Instrument tabs', does: 'Under the toolbar (and above Preset on the Synth Engine page): click one to edit that instrument. Click the current name to rename it; the dot picks its colour; + Instrument adds one.' },
+			{ keys: 'Instrument tabs', does: 'Under the toolbar (and above Preset on the Synth Engine page): click one to edit that instrument. Click the current name to rename it; the dot picks its colour; + Instrument adds one (up to six).' },
+			{ keys: 'This instrument / All instruments', does: 'Show the instrument you are editing, or every instrument stacked. In All, click a staff (or its coloured bar) to edit that instrument.' },
+			{ keys: 'Mixer tab', does: 'Each instrument’s level, pan, mute (M) and solo (S). Click the current one’s name to rename it.' },
 			{ keys: 'Space', does: 'Play from the cursor. Space again stops.' },
 			{ keys: 'Escape', does: 'Drop a selected range back to a single note.' }
 		]
@@ -70,7 +72,8 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: `${MOD} + A`, does: 'Select every note.' },
 			{ keys: `${MOD} + B`, does: 'Add a measure after this one.' },
 			{ keys: `${MOD} + Backspace`, does: 'Delete the selected measures.' },
-			{ keys: `${MOD} + click a note`, does: 'Add the pitch you clicked to the chord, or take it out.', tab: 'In Tab, type a fret on another string.' },
+			{ keys: 'Click above or below a note', does: 'Add that pitch to the chord; the ghost note shows it first. A click on the note head selects it.', tab: 'In Tab, type a fret on another string.' },
+			{ keys: `${MOD} + click a note head`, does: 'Take that pitch out of the chord.' },
 			{ keys: `${MOD} + T  /  ${MOD} + K`, does: 'Time signature box / key signature box.' },
 			{ keys: `${MOD} + Z  /  ${MOD} + Shift + Z`, does: isMac ? 'Undo / redo.' : 'Undo / redo. Ctrl + Y redoes too.' },
 			{ keys: `${MOD} + C  X  V`, does: 'Copy, cut, paste. Paste writes over the selection from its start; paste again to repeat it after.' },
