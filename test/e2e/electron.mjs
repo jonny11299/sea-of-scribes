@@ -135,6 +135,27 @@ try {
 	assert.match(await page.locator('.status').textContent(), /already holds other files/);
 	assert.equal((await page.locator('.save-note').textContent()).trim(), 'Saved ✓', 'a refused place is no failed save');
 	console.log('ok   renaming renames the folder; Save As leaves a folder with other files alone');
+	// Escape closes the innermost thing first; only an Escape nothing used leaves fullscreen. Failures go in problems,
+	// so one run reports every step. (Not checked here: Escape dropping a range first.)
+	const full = () => el.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+	const waitFull = async (want) => {
+		for (let i = 0; i < 50 && (await full()) !== want; i++) await page.waitForTimeout(100);
+		return (await full()) === want;
+	};
+	await page.evaluate(() => document.activeElement?.blur()); // the project name field may still have focus
+	await el.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(true));
+	if (!(await waitFull(true))) problems.push('the window did not go fullscreen');
+	await page.waitForTimeout(800); // macOS animates into fullscreen
+	await page.keyboard.press('F1');
+	await page.waitForSelector('[role=dialog][aria-label=Controls]');
+	await page.keyboard.press('Escape');
+	await page.waitForSelector('[role=dialog][aria-label=Controls]', { state: 'detached' });
+	await page.waitForTimeout(300);
+	if (!(await full())) problems.push('Escape closing the keys list also left fullscreen');
+	await page.keyboard.press('Escape');
+	if (!(await waitFull(false))) problems.push('Escape with nothing to close did not leave fullscreen');
+	await page.waitForTimeout(800);
+	console.log('ok   Escape closes the keys list without leaving fullscreen; the next Escape leaves it');
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/electron.png` });
 	assert.deepEqual(problems, []);
 	console.log('ok   no console errors');

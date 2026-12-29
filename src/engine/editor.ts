@@ -470,8 +470,11 @@ export class Editor {
 		else this.selectEnd(m);
 	}
 
-	clearRange() {
-		if (this.anchor) this.move(() => (this.anchor = null));
+	/** Drops a range back to the cursor note. Returns false if there was no range. */
+	clearRange(): boolean {
+		if (!this.anchor) return false;
+		this.move(() => (this.anchor = null));
+		return true;
 	}
 
 	/** Left: previous note or rest. */

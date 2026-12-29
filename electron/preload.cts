@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('host', {
 	libraryOpen: (kind: string) => ipcRenderer.invoke('library:open', kind),
 	confirmDiscard: (message: string) => ipcRenderer.invoke('app:confirm-discard', message),
 	closeNow: () => ipcRenderer.send('app:close-now'),
+	exitFullscreen: () => ipcRenderer.send('window:exit-fullscreen'),
 	onMenu: (fn: (action: string) => void) => {
 		const h = (_e: unknown, action: string) => fn(action);
 		ipcRenderer.on('menu', h);

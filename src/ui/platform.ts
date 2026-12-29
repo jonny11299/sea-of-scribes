@@ -35,6 +35,7 @@ interface Host {
 	libraryOpen(kind: 'presets' | 'samples'): Promise<void>;
 	confirmDiscard(message: string): Promise<boolean>;
 	closeNow(): void;
+	exitFullscreen(): void;
 	onMenu(fn: (action: string) => void): () => void;
 	onCloseRequested(fn: () => void): void;
 }

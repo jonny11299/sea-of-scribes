@@ -329,6 +329,11 @@ ipcMain.handle('app:confirm-discard', async (_e, message: string) => {
 	return r.response === 0;
 });
 
+// Escape that nothing in the page used (no field, box, menu or range) leaves fullscreen, as in browsers.
+ipcMain.on('window:exit-fullscreen', () => {
+	if (win?.isFullScreen()) win.setFullScreen(false);
+});
+
 ipcMain.on('app:close-now', () => {
 	if (!win) return;
 	(win as unknown as { forceClose?: boolean }).forceClose = true;

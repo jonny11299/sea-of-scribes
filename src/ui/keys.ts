@@ -3,7 +3,7 @@
  * on Mac. "Mod" is Cmd on Mac and Ctrl elsewhere. Every control here is listed in CONTROLS.md.
  */
 import { app, editor, isMac } from './state.svelte';
-import { inElectron } from './platform';
+import { host, inElectron } from './platform';
 import * as actions from './actions';
 import type { Letter } from '../engine/pitch';
 
@@ -66,7 +66,16 @@ export function menuAction(action: string) {
 	}
 }
 
+/**
+ * Escape closes the innermost thing first: a field or box (their own handlers), a dialog, menu or list, then a
+ * range. Only an Escape none of them used leaves fullscreen, as in browsers and video players.
+ */
 export function handleKey(e: KeyboardEvent) {
+	editKey(e);
+	if (e.code === 'Escape' && !e.defaultPrevented && !isTyping(e.target) && !app.box) host?.exitFullscreen();
+}
+
+function editKey(e: KeyboardEvent) {
 	if (app.help || e.code === 'F1') {
 		if (e.code === 'F1') app.help = !app.help;
 		else if (e.code === 'Escape') app.help = false;
@@ -257,8 +266,7 @@ export function handleKey(e: KeyboardEvent) {
 			actions.togglePlay();
 			return;
 		case 'Escape':
-			handled();
-			ed.clearRange();
+			if (ed.clearRange()) handled();
 			return;
 	}
 

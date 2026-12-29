@@ -36,7 +36,7 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: 'This instrument / All instruments', does: 'Show the instrument you are editing, or every instrument stacked. In All, click a staff (or its coloured bar) to edit that instrument.' },
 			{ keys: 'Mixer tab', does: 'Each instrument’s level, pan, mute (M) and solo (S). Click the current one’s name to rename it.' },
 			{ keys: 'Space', does: 'Play from the cursor. Space again stops.' },
-			{ keys: 'Escape', does: 'Drop a selected range back to a single note.' }
+			{ keys: 'Escape', does: 'Drop a selected range back to a single note. With nothing open or selected, leave full screen.' }
 		]
 	},
 	{

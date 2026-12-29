@@ -146,3 +146,4 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Export button (was "Export .gp") — top bar — opens a list under it: Guitar Pro 7 (.gp) and MIDI (.mid), each with what it keeps; click one to save it; Esc or a click elsewhere closes the list — exports
 - Mod+E — everywhere — opens (or closes) the export list (was: export .gp at once); File menu: Export… (Mod+E), Export Guitar Pro (.gp)…, Export MIDI (.mid)… — exports
 - Project name — top bar — now sits with Open / Save / Export as one block, centred in the room left of the buttons; they wrap to the next row together — exports
+- Escape — everywhere (desktop) — leaves full screen when nothing else uses it; it still cancels a field or box, closes a dialog, menu, the export list or the keys list, and drops a range first, one per press. Enter full screen from View › Toggle Full Screen (Ctrl+Cmd+F on Mac, F11 elsewhere) — fullscreen escape
