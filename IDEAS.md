@@ -10,6 +10,7 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [3a. Built-in master effects](#3a-built-in-master-effects)                                | Partly built; the rest 3/10     | None big                                 |
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 2/10 | Instrument colours that clash or vanish on one background |
+| [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | 3/10 foundations, 6/10 all | Art covering music or controls; licences for the art |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
@@ -235,3 +236,23 @@ same idea. The numbers above are against today's Papyrus; recheck them after 4b.
 - **Tests.** A small unit test can compute the contrast of every `--inst-N` against each theme's backgrounds, and of every
   `--inst-N-glow` against `--screen`. It fails if any pair drops below 3:1, so later palette tweaks can't make an
   instrument vanish again.
+
+## 5. Visual overhaul: art in the margins
+
+Asked for 2026-12-28. The full plan is in [design/VISUAL.md](design/VISUAL.md), and the mood board, crops, rough cutouts
+and mockups are in [design/moodboard](design/moodboard).
+
+- **Goal:** bring the feel of 13 paintings into the whole app, with the art kept in the margins: misty landscapes,
+  wisteria and iris gardens, acanthus and ivy frames, ink-wash scrolls and a night garden. That covers window
+  backgrounds, sheet corners, headpieces and tailpieces, the top bar and status bar rules, Settings cards and theme
+  preview cards, panel tabs, the loading screen and the empty song. The music stays on plain paper.
+- **One scene per theme:** Papyrus becomes an illuminated manuscript, Light becomes "Wisteria morning", and Dark becomes
+  "Night garden" with a moon. An Ink wash theme is optional.
+- **Technique:** ornaments are one-colour masks recoloured per theme with CSS `mask-image`. Scenes are pre-feathered
+  WebP/AVIF images, one set per theme, set through `--art-*` variables in `global.css`. A new setting, Artwork: Full ·
+  Margins · Off, controls it all.
+- **Fixed:** the Synth Engine from the Preset card down doesn't change, except for idea 4c's glow colour.
+- **Before shipping:** the mood board's images have unknown licences. Replace them with open-access, commissioned or own
+  art (VISUAL.md §7.3).
+- Builds on idea 4 and on [suggestions.md Part C](suggestions.md). Phases and open questions are in VISUAL.md §8–9.
+

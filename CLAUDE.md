@@ -14,6 +14,9 @@ Read the ones that bear on your task before changing code.
 - [IDEAS.md](IDEAS.md): possible future features (audio file mixer, more master effects, VST3 sidecar), with
   difficulty and risks. Not approved work: don't build any of it unless asked. When one is picked up, move its spec to
   SPEC.md.
+- [design/VISUAL.md](design/VISUAL.md): plan for a visual overhaul that puts artwork in the margins (themes as scenes,
+  ornament masks, sheet corners, loading screen, Settings theme cards), with the mood board in `design/moodboard/`. Not
+  approved work; summarized as idea 5 in IDEAS.md. Its art is reference only until licensed.
 - [suggestions.md](suggestions.md): research notes on how other notation apps and DAWs solve the same problems,
   each with links to its sources. Part A is writing by hand for Guitar Pro 7 users (chords, mouse entry, length changes
   and insert, bar fill, repeats and sections, GP keys, new song). Part B is recording, audio timing, engraving, file safety
