@@ -9,9 +9,11 @@ import type { Take } from '../engine/take';
 import type { GridId } from '../engine/quantize';
 import { DEFAULT_VELOCITY, type VelocitySettings } from '../engine/velocity';
 import type { TuningDef } from '../engine/tunings';
+import type { Theme } from './themes';
+
+export type { Theme };
 
 export type WindowTab = 'notate' | 'tab' | 'synth' | 'settings';
-export type Theme = 'light' | 'dark' | 'papyrus';
 export type Box = { kind: 'meter' | 'tuplet' | 'key' | 'bpm'; initial: string } | null;
 
 export interface Settings {
@@ -39,6 +41,8 @@ export interface Settings {
 	showAdditiveTime: boolean;
 	/** Sound notes as they are placed or moved. */
 	soundOnEdit: boolean;
+	/** Settings › Appearance › Text size: scales every font size, in every theme (1 = 100%). */
+	textScale: number;
 	/** Moving displays, transitions and a gliding playhead. Off, nothing redraws just to move. */
 	animations: boolean;
 	/** Notate and Tab: the instrument being edited, or every instrument stacked as a full score. */
@@ -69,15 +73,27 @@ export const DEFAULT_SETTINGS: Settings = {
 	showAdditiveTime: false,
 	soundOnEdit: true,
 	animations: false,
+	textScale: 1.1,
 	scoreView: 'part'
 };
 
 const KEY = 'sos.settings.v1';
 
+/** Text size is one of 70%–130% in steps of 5; any other saved size snaps to the nearest choice. */
+export function textScaleChoice(scale: unknown): number {
+	const n = Number(scale);
+	if (!Number.isFinite(n)) return DEFAULT_SETTINGS.textScale;
+	return Math.min(130, Math.max(70, Math.round(n * 20) * 5)) / 100;
+}
+
 function loadSettings(): Settings {
 	try {
 		const raw = localStorage.getItem(KEY);
-		if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+		if (raw) {
+			const s: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+			s.textScale = textScaleChoice(s.textScale);
+			return s;
+		}
 	} catch {
 		/* first run */
 	}
@@ -137,10 +153,18 @@ export function saveSettings() {
 	localStorage.setItem(KEY, JSON.stringify($state.snapshot(app.settings)));
 	current.settings.groupSize = app.settings.groupSize;
 	current.settings.maxFret = app.settings.maxFret;
-	document.documentElement.dataset.theme = app.settings.theme;
-	document.documentElement.dataset.animations = app.settings.animations ? 'on' : 'off';
+	applyAppearance();
 	app.rev++;
 }
+
+/** Theme, animations and text size go on <html>: at start and whenever a setting is saved. */
+function applyAppearance() {
+	const root = document.documentElement;
+	root.dataset.theme = app.settings.theme;
+	root.dataset.animations = app.settings.animations ? 'on' : 'off';
+	root.style.setProperty('--font-scale', String(app.settings.textScale));
+}
+applyAppearance();
 
 let previewScore: Score | null = null;
 

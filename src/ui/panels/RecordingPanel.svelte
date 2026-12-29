@@ -78,7 +78,7 @@
 		gap: var(--space-2xs);
 	}
 	.row input[type='number'] {
-		width: 8ch;
+		width: calc(8ch * var(--ch-floor));
 		flex: none;
 	}
 	select {

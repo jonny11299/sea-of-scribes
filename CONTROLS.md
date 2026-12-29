@@ -151,3 +151,9 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Multi-sample slot — Synth Engine › Sampler › Slots — shows "Multi-sample" and a tick per recorded note in place of the waveform; Vol and Tune as for a sample (Tune 0 plays in key); no Start knob and no Loop — multi-sample
 - Blend knob (Piano Multi, Nylon Multi; where Start is on other slots) — Synth Engine › Sampler › Slots — 0% (Soft / Bridge) to 100% (Hard / Neck), a mix in between; drag, scroll, arrows, double-click resets to 50% — multi-sample
 - Preset list (Default) — Synth Engine › Preset — "Piano" is now "Piano Simple"; after it, one preset per multi-sample instrument (Bass … Piano Multi), tagged #multi, so searching "multi" lists them — multi-sample presets
+- Theme buttons (Light, Dark (night), Papyrus, Rosesmoke, Ink Moon, Heathermist, Jade Pavilion, Mossbrook) — Settings › Appearance — switch theme; five new themes, and Papyrus repainted — new themes
+- Text size (100% / 110% / 120%) — Settings › Appearance — scales text in every theme; themes no longer change it — text size
+- Jade Pavilion and Mossbrook themes — Settings › Appearance — their pages are painted washes, like Heathermist's — new themes
+- Text size (%) number box (50–150, default 110) — Settings › Appearance — type a whole percent (applies as you type) or use the arrows; out-of-range values clamp on Enter or leaving the box; scales text in every theme — text size number box
+- Text size dropdown (70%–130% in steps of 5, default 110%) — Settings › Appearance — replaces the number box; scales text in every theme — text size dropdown
+- Multi-Sample folder (was "Instruments") — Synth Engine › Sampler › Samples — same as before, renamed — folder label

@@ -7,10 +7,11 @@
 		<!-- Linked here rather than imported by the script, so the loading screen is styled before the app's code loads. -->
 		<link rel="stylesheet" href="/src/styles/global.css" />
 		<script>
-			// The saved theme before the first paint, so the loading screen is in the right colours.
+			// The saved theme and text size before the first paint, so the loading screen is in the right colours and size.
 			try {
-				const t = JSON.parse(localStorage.getItem('sos.settings.v1') || '{}').theme;
-				if (t) document.documentElement.dataset.theme = t;
+				const saved = JSON.parse(localStorage.getItem('sos.settings.v1') || '{}');
+				if (saved.theme) document.documentElement.dataset.theme = saved.theme;
+				if (saved.textScale) document.documentElement.style.setProperty('--font-scale', String(saved.textScale));
 			} catch {}
 		</script>
 	</head>

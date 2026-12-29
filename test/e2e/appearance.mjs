@@ -1,6 +1,6 @@
 /**
- * The Animations setting (off by default: nothing moves or keeps redrawing during playback) and the checkbox in each
- * theme.
+ * The Animations setting (off by default: nothing moves or keeps redrawing during playback), the checkbox in each
+ * theme, and Text size (the same in every theme).
  * Start the app first (npm run web), then npm run test:e2e.
  */
 import { chromium } from 'playwright';
@@ -92,7 +92,16 @@ assert.deepEqual((await moving()).dots, 0, 'and still again');
 // ---- the checkbox, in each theme ----
 await setAnimations(true);
 const box = page.getByRole('checkbox', { name: 'Animations' });
-for (const theme of ['dark', 'light', 'papyrus']) {
+for (const theme of [
+	'dark',
+	'light',
+	'papyrus',
+	'rosesmoke',
+	'inkmoon',
+	'heathermist',
+	'jade',
+	'mossbrook'
+]) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	const look = () =>
 		box.evaluate((e) => [getComputedStyle(e).appearance, getComputedStyle(e).backgroundColor]);
@@ -111,6 +120,61 @@ for (const theme of ['dark', 'light', 'papyrus']) {
 		});
 	}
 }
+
+// ---- text size: 70% to 130% in steps of 5, the same in every theme ----
+const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+const textSize = () => page.getByRole('combobox', { name: 'Text size' });
+const choices = await textSize().locator('option').allInnerTexts();
+assert.equal(choices.length, 13);
+assert.deepEqual([choices[0], choices[1], choices.at(-1)], ['70%', '75%', '130%']);
+assert.equal(await textSize().inputValue(), '110', 'defaults to 110%');
+const sizes = new Set();
+for (const theme of [
+	'dark',
+	'light',
+	'papyrus',
+	'rosesmoke',
+	'inkmoon',
+	'heathermist',
+	'jade',
+	'mossbrook'
+]) {
+	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+	sizes.add(await size());
+}
+assert.equal(sizes.size, 1, `one size in every theme: ${[...sizes]}`);
+const at110 = await size();
+const ratio = async () => (await size()) / at110;
+const fret = page.getByRole('spinbutton', { name: 'Highest fret' });
+const fretAt110 = (await fret.boundingBox()).width;
+const cardSizes = () =>
+	page
+		.locator('.themes button')
+		.evaluateAll((bs) => new Set(bs.map((b) => getComputedStyle(b).fontSize)).size);
+await textSize().selectOption('70');
+assert.ok(Math.abs((await ratio()) - 70 / 110) < 0.01, '70% scales the text');
+assert.equal(await cardSizes(), 1, 'every theme card follows it, Light too');
+assert.ok(
+	(await fret.boundingBox()).width >= fretAt110 - 0.5,
+	'number boxes are never narrower than at 110%'
+);
+await textSize().selectOption('125');
+await page.reload();
+await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+assert.equal(await textSize().inputValue(), '125', 'and is remembered');
+assert.ok(Math.abs((await ratio()) - 125 / 110) < 0.01, 'from the first paint after a reload');
+// A size saved by the number box (any whole percent, 50–150) snaps to the nearest choice.
+await page.evaluate(() => {
+	const k = 'sos.settings.v1';
+	localStorage.setItem(
+		k,
+		JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), textScale: 1.48 })
+	);
+});
+await page.reload();
+await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+assert.equal(await textSize().inputValue(), '130', '148% snaps to 130%');
+await textSize().selectOption('110');
 
 assert.deepEqual(problems, []);
 await browser.close();

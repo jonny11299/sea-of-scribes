@@ -2,8 +2,12 @@
 	import Glossary from './Glossary.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { app, saveSettings, type Theme } from './state.svelte';
+	import { THEMES } from './themes';
 	import { initMidi, listInputs, selectInput, onDevicesChanged, onLog, setLogging, midiLog, summarize, type MidiLogEntry } from './midi';
 	import { midiToName } from '../engine/pitch';
+
+	/** Text size choices: 70% to 130% in steps of 5. */
+	const TEXT_SIZES = Array.from({ length: 13 }, (_, i) => 70 + i * 5);
 
 	let inputs = $state<{ id: string; name: string }[]>([]);
 	let midiOk = $state<boolean | null>(null);
@@ -90,11 +94,12 @@
 	<section>
 		<h2>Appearance</h2>
 		<div class="themes">
-			{#each [['light', 'Light'], ['dark', 'Dark (night)'], ['papyrus', 'Papyrus']] as [id, label] (id)}
+			{#each THEMES as { id, label } (id)}
 				<!-- Each card is painted in its own theme: data-theme swaps the variables inside it. -->
-				<button aria-pressed={app.settings.theme === id} onclick={() => setTheme(id as Theme)} class="theme styled" data-theme={id}>{label}</button>
+				<button aria-pressed={app.settings.theme === id} onclick={() => setTheme(id)} class="theme styled" data-theme={id}>{label}</button>
 			{/each}
 		</div>
+		<label class="row" title="Every theme uses the same size"><span>Text size</span><select class="short" value={Math.round(app.settings.textScale * 100)} onchange={(e) => { app.settings.textScale = Number(e.currentTarget.value) / 100; saveSettings(); }}>{#each TEXT_SIZES as n (n)}<option value={n}>{n}%</option>{/each}</select></label>
 		<label class="row"><span>Show additive time signatures (8+7+8/16)</span><input type="checkbox" bind:checked={app.settings.showAdditiveTime} onchange={saveSettings} /></label>
 		<label class="row" title="Off is lighter on the computer: the playhead steps from beat to beat and the synth displays stay still"><span>Animations</span><input type="checkbox" bind:checked={app.settings.animations} onchange={saveSettings} /></label>
 	</section>
@@ -209,7 +214,7 @@
 		align-content: start;
 		padding: var(--space-s) var(--space-s) var(--space-s) calc(var(--space-s) + var(--space-3xs));
 		border: var(--hair) solid var(--orn-line);
-		border-radius: 6px;
+		border-radius: var(--radius-card);
 		background: color-mix(in srgb, var(--surface) 70%, transparent);
 	}
 	section::before {
@@ -255,8 +260,12 @@
 		min-width: 0;
 		flex: 1;
 	}
+	/* Short choices: as wide as they need, at the right like the other controls. */
+	label.row select.short {
+		flex: none;
+	}
 	.row input[type='number'] {
-		width: 8ch;
+		width: calc(8ch * var(--ch-floor));
 	}
 	.themes {
 		display: flex;
@@ -273,7 +282,7 @@
 		padding: 0.4em 0.55em;
 		/* --orn-line is computed on the root, so it would carry the page's ink, not this card's theme. */
 		border: var(--hair) solid color-mix(in srgb, var(--orn) 55%, transparent);
-		border-radius: 6px;
+		border-radius: var(--radius-card);
 		color: var(--heading);
 		background: var(--sheet);
 		font-size: calc(var(--step--1) * var(--font-scale));
@@ -325,7 +334,7 @@
 		align-items: center;
 	}
 	.open input {
-		width: 7ch;
+		width: calc(7ch * var(--ch-floor));
 		padding-inline: var(--space-3xs);
 	}
 	p {
@@ -334,7 +343,8 @@
 	.log {
 		max-height: 40vh;
 		overflow: auto;
-		border: var(--hair) solid var(--border);
+		border: var(--hair) solid var(--orn-line);
+		border-radius: var(--radius-card);
 	}
 	table {
 		width: 100%;

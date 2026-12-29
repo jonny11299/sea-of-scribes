@@ -634,7 +634,7 @@
 		position: relative;
 		height: 100%;
 		overflow: auto;
-		background: var(--bg);
+		/* No background of its own: the page's (with Heathermist's wash) shows through. */
 		/* Wide windows widen the gutters beside the sheet, where App.svelte's margin vines grow. */
 		padding-inline: clamp(0px, (100cqw - 1100px) / 6, var(--space-xl));
 	}

@@ -303,15 +303,21 @@
 		padding-inline: var(--space-3xs);
 	}
 	.field input[type='number'] {
-		width: 7ch;
+		width: calc(7ch * var(--ch-floor));
 		text-align: center;
 		padding-inline: var(--space-3xs);
 		border: 0;
 		border-bottom: var(--hair) solid var(--orn-line);
 		border-radius: 0;
 		background: transparent;
+		/* An underline in the cartouche, not a sunk field. */
+		box-shadow: none;
 		/* No spinner arrows: they covered the last digit. */
 		appearance: textfield;
+	}
+	.field input[type='number']:focus {
+		box-shadow: none;
+		border-bottom-color: var(--primary);
 	}
 	.meter {
 		display: flex;
@@ -335,11 +341,6 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-3xs);
-	}
-	.file > button,
-	.export > button {
-		border: var(--hair) solid var(--orn-line);
-		border-radius: 4px;
 	}
 	/* The main file action gets a framed plaque: a double hairline. */
 	.export > button {
@@ -382,7 +383,9 @@
 		padding: 0 var(--space-3xs);
 		border: 0;
 		background: var(--bg);
+		/* Edited in place: an outline in the primary colour, not a sunk field. */
 		outline: var(--hair) solid var(--primary);
+		box-shadow: none;
 	}
 	/* Beside the name: Saving…, then Saved (or Not saved, with the reason in the status bar). */
 	/* Its room is kept whether it shows or not, so saving never changes the bar's layout (no jump to a new row). */

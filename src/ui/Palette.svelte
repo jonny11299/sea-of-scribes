@@ -198,17 +198,15 @@
 	.end {
 		margin-left: auto;
 	}
+	/* Hairline and corners come from global.css (every control is styled after these). */
 	button,
 	select {
-		border: var(--hair) solid var(--orn-line);
-		border-radius: 4px;
 		min-height: 2.2em;
 		white-space: nowrap;
 		padding-inline: 0.5em;
 	}
 	/* The chosen length, dot and so on: filled, with a thin inner frame. */
 	button.on {
-		border-color: var(--primary);
 		box-shadow: inset 0 0 0 2px var(--surface);
 	}
 	.glyph {

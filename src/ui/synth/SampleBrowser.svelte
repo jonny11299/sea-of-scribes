@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * The sample folders: User (where dropped files are copied), Default (ships with the app), Instruments
-	 * (multi-sampled, ship with the app) and Recent.
+	 * The sample folders: User (where dropped files are copied), Default (ships with the app), Multi-Sample
+	 * (the multi-sampled instruments, which ship with the app) and Recent.
 	 */
 	import { synth, importSample, loadLibrarySample } from './synth.svelte';
 	import { library, defaultSamples, instrumentSamples } from './library.svelte';
@@ -14,7 +14,7 @@
 	const FOLDERS: { id: Folder; label: string }[] = [
 		{ id: 'user', label: 'User' },
 		{ id: 'default', label: 'Default' },
-		{ id: 'instruments', label: 'Instruments' },
+		{ id: 'instruments', label: 'Multi-Sample' },
 		{ id: 'recent', label: 'Recent' }
 	];
 	let folder = $state<Folder>('default');

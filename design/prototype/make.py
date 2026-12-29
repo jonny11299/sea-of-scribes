@@ -112,7 +112,9 @@ files['vine-l.svg'], files['vine-l-bloom.svg'] = vine(False)
 files['vine-r.svg'], files['vine-r-bloom.svg'] = vine(True)
 
 # Full-colour vines per theme: stem and leaves in the theme's --orn, blossoms in --orn-soft (keep in step with the CSS).
-INKS = {'light': ('#4f6b7d', '#8f7fb8'), 'papyrus': ('#5f6f45', '#a8843f'), 'dark': ('#c2a35e', '#b98e93')}
+INKS = {'light': ('#4f6b7d', '#8f7fb8'), 'papyrus': ('#6f7d4e', '#c27a5a'), 'dark': ('#c2a35e', '#b98e93'),
+        'rosesmoke': ('#93a874', '#d48aa9'), 'inkmoon': ('#9aaac3', '#c8695d'), 'heathermist': ('#85769a', '#c99db2'),
+        'jade': ('#5a785c', '#d08a97'), 'mossbrook': ('#677d4c', '#8d82c4')}
 for side in ('l', 'r'):
     base, bloom = files[f'vine-{side}.svg'], files[f'vine-{side}-bloom.svg']
     inner = lambda x: x[x.index('>') + 1:x.rindex('</svg>')]
@@ -126,7 +128,7 @@ for n, s in files.items():
 # The app's copies (only the ones it uses): src/assets/art. Keep them in step when an ornament changes.
 APP = os.path.join(HERE, '..', '..', 'src', 'assets', 'art')
 for n, s in files.items():
-    if os.path.exists(os.path.join(APP, n)):
+    if os.path.exists(os.path.join(APP, n)) or n.startswith('vine-') and n[7:-4] in INKS:
         open(os.path.join(APP, n), 'w').write(s)
 
 def uri(n):

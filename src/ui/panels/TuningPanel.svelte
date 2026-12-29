@@ -117,6 +117,7 @@
 		text-align: left;
 		padding: var(--space-2xs);
 		background: var(--bg);
+		border-radius: var(--radius-card);
 	}
 	.card.current .pick {
 		border-color: var(--primary);

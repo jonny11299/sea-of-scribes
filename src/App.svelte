@@ -256,17 +256,47 @@
 		right: 14px; /* clear of the scrollbar */
 		background-image: url('./assets/art/vine-r-light.svg');
 	}
+	:global([data-theme='dark']) .score::before {
+		background-image: url('./assets/art/vine-l-dark.svg');
+	}
+	:global([data-theme='dark']) .score::after {
+		background-image: url('./assets/art/vine-r-dark.svg');
+	}
 	:global([data-theme='papyrus']) .score::before {
 		background-image: url('./assets/art/vine-l-papyrus.svg');
 	}
 	:global([data-theme='papyrus']) .score::after {
 		background-image: url('./assets/art/vine-r-papyrus.svg');
 	}
-	:global([data-theme='dark']) .score::before {
-		background-image: url('./assets/art/vine-l-dark.svg');
+	:global([data-theme='rosesmoke']) .score::before {
+		background-image: url('./assets/art/vine-l-rosesmoke.svg');
 	}
-	:global([data-theme='dark']) .score::after {
-		background-image: url('./assets/art/vine-r-dark.svg');
+	:global([data-theme='rosesmoke']) .score::after {
+		background-image: url('./assets/art/vine-r-rosesmoke.svg');
+	}
+	:global([data-theme='inkmoon']) .score::before {
+		background-image: url('./assets/art/vine-l-inkmoon.svg');
+	}
+	:global([data-theme='inkmoon']) .score::after {
+		background-image: url('./assets/art/vine-r-inkmoon.svg');
+	}
+	:global([data-theme='heathermist']) .score::before {
+		background-image: url('./assets/art/vine-l-heathermist.svg');
+	}
+	:global([data-theme='heathermist']) .score::after {
+		background-image: url('./assets/art/vine-r-heathermist.svg');
+	}
+	:global([data-theme='jade']) .score::before {
+		background-image: url('./assets/art/vine-l-jade.svg');
+	}
+	:global([data-theme='jade']) .score::after {
+		background-image: url('./assets/art/vine-r-jade.svg');
+	}
+	:global([data-theme='mossbrook']) .score::before {
+		background-image: url('./assets/art/vine-l-mossbrook.svg');
+	}
+	:global([data-theme='mossbrook']) .score::after {
+		background-image: url('./assets/art/vine-r-mossbrook.svg');
 	}
 	@container (max-width: 1250px) {
 		.score::before,
@@ -281,7 +311,8 @@
 		position: absolute;
 		inset: 0;
 		overflow: auto;
-		background: var(--bg);
+		/* No background of its own: the page's (body's, with Heathermist's wash) shows through. The score behind is
+		   hidden. */
 	}
 	.side {
 		display: grid;

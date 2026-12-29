@@ -111,19 +111,41 @@ The Recording, Velocity, and Tuning panels open on the right of Notate and Tab.
 
 ### Themes
 
-Three themes ship first: Light, Dark (the default, “night”), and Papyrus. A theme is a `data-theme` attribute on the root element that swaps CSS variables; nothing else changes.
+Three themes shipped first: Light, Dark (the default, “night”), and Papyrus. Five more followed, each drawn from a painting the owner chose (2026-12-29): Rosesmoke, Ink Moon, Heathermist, Jade Pavilion and Mossbrook, and Papyrus was repainted from a watercolour. A theme is a `data-theme` attribute on the root element that swaps CSS variables; nothing else changes. The list (names, order, which are dark) is `src/ui/themes.ts`.
 
 | Theme | Background | Surface | Border | Text | Primary | Display font |
 | --- | --- | --- | --- | --- | --- | --- |
 | Light | #f7f2e8 | #fbf8f1 | #6d7480 | #000000 | #4b6870 | MedievalSharp |
 | Dark (default) | #141113 | #1b1719 | #6e6457 | #ffffff | #f4e99f | MedievalSharp |
-| Papyrus | #d6c7a6 | #f9f4ce | #814718 | #362e23 | #995241 | MedievalSharp |
+| Papyrus | #e8dec3 | #f5eed8 | #8a7c58 | #38321f | #4f5e32 | MedievalSharp |
+| Rosesmoke (dark) | #161417 | #1e1b20 | #786676 | #f4ede9 | #eba9c7 | MedievalSharp |
+| Ink Moon (dark) | #13171f | #1a1f29 | #5f6b80 | #eef1f6 | #dfe6f1 | MedievalSharp |
+| Heathermist | #ebe5ea | #f6f1ef | #807386 | #2e2833 | #6a567a | MedievalSharp |
+| Jade Pavilion | #dcd8cb | #ebe8de | #5f6656 | #22261f | #34604f | MedievalSharp |
+| Mossbrook | #d8ddd6 | #e8ebe4 | #5d6a58 | #21271e | #4a6135 | MedievalSharp |
+
+- **Rosesmoke:** a charcoal wood at night with a plume of pink smoke, green and gold leaves. Pink primary and trace,
+  green ornaments with pink blossoms.
+- **Ink Moon:** blue ink washed over a gorge under a full moon. Moon-white primary, pale blue trace, silver-blue
+  ornaments with a vermilion seal for the second ink.
+- **Heathermist:** a heather moor dissolving into haze. Lavender and mauve. Its page is a painted wash (`--wash`:
+  sunlit cream above, lavender below) rather than a flat colour.
+- **Jade Pavilion:** a blue-green landscape on silk. Jade primary and trace, seal-red headings, temple-timber rollers,
+  blossom-pink second ink. Its page is a wash too: mist at the top, a blush of blossom low on the left, jade below.
+- **Mossbrook:** a misty stream over mossy boulders. Moss primary, lupine-violet trace and blossoms. Its page is a
+  wash: fog at the top, lupines low on the left, moss below.
+- **Papyrus** (repainted): a watercolour on old paper. Cream parchment, a sage-and-moss primary, trace and ornaments,
+  coral blossoms, a taupe frame.
+
+The dark themes share Dark's rules: dark screens with glowing traces and neon instrument colours. The
+light ones have pale screens and darker instrument colours like Light. Every theme keeps text at 4.5 : 1 or more on its
+page and the trace at 3 : 1 or more on its screen.
 
 Light and Dark changed in the visual overhaul (2026-12-28, [design/VISUAL.md](design/VISUAL.md) §0): Light from white with a
 cyan primary to cream with a teal one, Dark from pure black to a warm near-black. The stylesheet below is the original
 source; `src/styles/global.css` has the current values.
 
-**Ornaments.** Each theme has an ornament ink (`--orn`: blue-grey in Light, gold in Dark, sage in Papyrus), a second ink
+**Ornaments.** Each theme has an ornament ink (`--orn`: blue-grey in Light, gold in Dark, sage in Papyrus; the newer themes' are listed above), a second ink
 (`--orn-soft`) and a hairline (`--orn-line`). Ornaments are small SVGs in `src/assets/art`, used as CSS masks so they take
 the theme's ink:
 
@@ -137,6 +159,19 @@ the theme's ink:
   rollers.
 - A vine in each gutter beside the sheet, only when the score area is wider than about 1250 px.
 
+**Controls** follow the toolbar's look everywhere (`global.css`):
+
+- Buttons and dropdowns have a hairline in the ornament ink (`--orn-line`) and 4 px corners (`--radius`). Hovering brightens the
+  hairline to `--orn`. A chosen button is filled with the primary colour and has a thin inner frame in the page colour.
+  Dropdowns draw their own chevron.
+- Fields you type into are paper to write on: the sheet's colour (`--field`), sunk a little, edged in the theme's border ink
+  (`--field-edge`, 3 : 1 or more on the page). Typing turns the edge to the primary colour with a soft ring (`--focus-ring`).
+- Cards, tiles and fieldsets have 6 px corners (`--radius-card`).
+- Fields edited in place (the song name, an instrument's name) keep an outline in the primary or instrument colour, and
+  the BPM box stays an underline in the transport cartouche. The Synth Engine's selected states keep their glow.
+- Dark themes set `color-scheme: dark`, so the browser's own parts (number arrows, scrollbars, open dropdown lists) are
+  dark too.
+
 Settings' theme buttons are preview cards painted in their own theme. All of it is static: nothing repaints while editing
 or playing.
 
@@ -148,7 +183,7 @@ Two font roles. Display text (titles, window names, styled labels) uses the them
 - **Controls:** SF Mono where installed on a Mac. Apple’s license doesn’t allow bundling it or using it on Windows, so the app bundles an open-licensed lookalike (Geist Mono) as the fallback, with Roboto Mono after it.
 - **Bundled fonts:** Metamorphous, MedievalSharp, Geist Mono, Roboto Mono. All open-licensed.
 - **Size:** controls use `--step--2` (12.5 → 12.8px), the nearest step to “SF Mono 11”.
-- **Font scale:** the Dark and Papyrus themes scale text by 1.1. Apply it to font sizes only, not to the root font size, or every Utopia space value grows 10% too.
+- **Font scale:** Settings › Appearance › Text size (a dropdown, 70% to 130% in steps of 5; 110% by default) scales text in every theme; themes don't change it. Until 2026-12-29 the Dark and Papyrus themes scaled text by 1.1 and the others didn't. Apply it to font sizes only, not to the root font size, or every Utopia space value grows too.
 
 ```css
 :root {
@@ -444,7 +479,7 @@ A Preset card sits at the top of the Synth Engine page, with two folders:
 - **Browser**, split into **Default** (ships with the app) and **User** (saved on this device).
 - **Recently used:** the last 10 presets used on this device.
 
-Save preset keeps the whole sound (both synths, envelopes, sample settings, effects) under a name with tags. Search looks through names and tags. The sampler has a Samples box with **User**, **Default**, **Instruments** (multi-sampled, see below) and **Recent** (last 10) folders. An audio file dropped on or loaded into the app is copied to User. "Browse in Finder / Explorer" opens the user folder.
+Save preset keeps the whole sound (both synths, envelopes, sample settings, effects) under a name with tags. Search looks through names and tags. The sampler has a Samples box with **User**, **Default**, **Multi-Sample** (the multi-sampled instruments, see below) and **Recent** (last 10) folders. An audio file dropped on or loaded into the app is copied to User. "Browse in Finder / Explorer" opens the user folder.
 
 On disk, in the user's Music folder:
 
@@ -495,7 +530,7 @@ Each sampler slot has a Start knob, from the sample's beginning (the default) to
 
 A sampler slot can hold a multi-sampled instrument in place of one sample, as in Kontakt: different keys play
 different recordings, so a note never sounds far from where it was recorded. Instruments ship with the app and are
-loaded like samples, from the **Instruments** folder of the Samples box (click a slot number, or drag onto a slot).
+loaded like samples, from the **Multi-Sample** folder of the Samples box (click a slot number, or drag onto a slot).
 Their sources are long recordings of held notes, every half octave from C1 (MIDI 24) up, one every 8 s.
 
 - **Instruments:** Bass, E Piano, Jazz Guitar, Nylon Bridge, Nylon Neck, Piano Soft, Piano Hard, and two blends:

@@ -164,7 +164,9 @@
 	}
 	input {
 		width: 12ch;
+		/* Edited in place: an outline in the instrument's colour, not a sunk field. */
 		outline: var(--hair) solid var(--inst);
+		box-shadow: none;
 	}
 	/* The instrument's colour as an ivy leaf. The mask would hide a focus ring, so the ribbon shows it instead. */
 	.swatch {

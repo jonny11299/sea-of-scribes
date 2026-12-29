@@ -155,8 +155,8 @@ assert.ok(Math.abs((await played('piano-multi', 60, 1)).rms / hard - 1) < 0.01, 
 const mid = (await played('piano-multi', 60, 0.5)).rms;
 assert.ok(mid > Math.min(soft, hard) * 0.7 && mid < Math.max(soft, hard) * 1.1, 'Blend 50% mixes both');
 
-// ---- the page: the Instruments folder, a multi-sample slot ----
-await page.getByRole('button', { name: 'Instruments', exact: true }).click();
+// ---- the page: the Multi-Sample folder, a multi-sample slot ----
+await page.getByRole('button', { name: 'Multi-Sample', exact: true }).click();
 await page.getByRole('button', { name: 'Load Piano Multi into slot 3' }).click();
 const third = page.locator('.slots .row').nth(2);
 await third.locator('.multi-label', { hasText: 'Multi-sample' }).waitFor();

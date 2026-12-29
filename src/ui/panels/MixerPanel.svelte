@@ -125,7 +125,9 @@
 	input.name {
 		width: 14ch;
 		padding: var(--space-3xs);
+		/* Edited in place: an outline in the instrument's colour, not a sunk field. */
 		outline: var(--hair) solid var(--glow);
+		box-shadow: none;
 	}
 	.dot {
 		width: 0.7em;

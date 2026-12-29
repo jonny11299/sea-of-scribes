@@ -246,7 +246,8 @@ const hs = ([r, g, b]) => {
 const grey = await colors();
 assert.equal(new Set(grey).size, 1, 'all the same grey while off');
 for (const n of names) await effects.getByRole('button', { name: `${n} on` }).click();
-for (const theme of ['dark', 'light', 'papyrus']) {
+const darkThemes = ['dark', 'rosesmoke', 'inkmoon'];
+for (const theme of [...darkThemes, 'light', 'papyrus', 'heathermist', 'jade', 'mossbrook']) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	await settle();
 	const [red, orange, eqc] = (await colors()).map(rgb);
@@ -258,7 +259,7 @@ for (const theme of ['dark', 'light', 'papyrus']) {
 		`${theme}: saturator is orange (${orange})`
 	);
 	assert.ok(
-		theme === 'dark' ? Math.min(...eqc) > 220 : Math.max(...eqc) < 50,
+		darkThemes.includes(theme) ? Math.min(...eqc) > 220 : Math.max(...eqc) < 50,
 		`${theme}: EQ (${eqc})`
 	);
 	if (process.env.SHOT) await effects.screenshot({ path: `${process.env.SHOT}/fx-${theme}.png` });

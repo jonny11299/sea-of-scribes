@@ -111,7 +111,7 @@ try {
 
 	// A multi-sample instrument loads from the packaged files, and the song refers to it rather than copying it.
 	const sampleBox = page.getByRole('group', { name: 'Samples', exact: true });
-	await sampleBox.getByRole('button', { name: 'Instruments', exact: true }).click();
+	await sampleBox.getByRole('button', { name: 'Multi-Sample', exact: true }).click();
 	await sampleBox.getByRole('button', { name: 'Load Piano Multi into slot 3' }).click();
 	const third = page.locator('.slots .row').nth(2);
 	await third.locator('.multi-label', { hasText: 'Multi-sample' }).waitFor();

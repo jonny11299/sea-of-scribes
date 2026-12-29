@@ -114,6 +114,20 @@ try {
 	});
 	await check('score survives Settings, themes and panels; panels fit the window', async () => {
 		await button('Settings');
+		const cards = page.locator('.themes button');
+		assert.deepEqual(
+			(await cards.allInnerTexts()).map((t) => t.trim()),
+			['Light', 'Dark (night)', 'Papyrus', 'Rosesmoke', 'Ink Moon', 'Heathermist', 'Jade Pavilion', 'Mossbrook']
+		);
+		const look = () =>
+			page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundImage]);
+		for (const [label, id] of [['Rosesmoke', 'rosesmoke'], ['Ink Moon', 'inkmoon'], ['Heathermist', 'heathermist'], ['Jade Pavilion', 'jade'], ['Mossbrook', 'mossbrook']]) {
+			await button(label);
+			const [theme, wash] = await look();
+			assert.equal(theme, id);
+			// Heathermist, Jade Pavilion and Mossbrook paint a wash over the page; the others are flat.
+			assert.equal(wash.includes('gradient'), ['heathermist', 'jade', 'mossbrook'].includes(id), `${id}: ${wash}`);
+		}
 		await button('Papyrus');
 		await button('Notate');
 		const fits = () => page.evaluate(() => { const p = document.querySelector('.panels'); return p.scrollWidth - p.clientWidth; });

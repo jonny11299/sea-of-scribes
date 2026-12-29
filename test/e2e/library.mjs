@@ -116,7 +116,7 @@ const samples = page.getByRole('group', { name: 'Samples', exact: true });
 const sampleNames = () => samples.locator('li .name').allTextContents();
 const inFolder = (name) => samples.getByRole('button', { name, exact: true }).click();
 assert.deepEqual(await sampleNames(), ['Bowed Guitar Db3', 'Bowed Guitar Eb3', 'GrandPiano C3 f']);
-await inFolder('Instruments');
+await inFolder('Multi-Sample');
 assert.deepEqual((await sampleNames()).slice(-3), ['Piano Soft', 'Piano Hard', 'Piano Multi']);
 await inFolder('User');
 assert.deepEqual(await sampleNames(), ['tone A3'], 'the loaded file was copied');

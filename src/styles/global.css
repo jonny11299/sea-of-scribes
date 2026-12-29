@@ -39,6 +39,17 @@
 	--step-4: clamp(2.3325rem, 1.9009rem + 0.9592vw, 3.0519rem);
 	--step-5: clamp(2.7994rem, 2.19rem + 1.3542vw, 3.815rem);
 
+	/*
+	 * Settings › Appearance › Text size, 70%–130% (state.svelte.ts sets it on <html>). Here, not in a theme block, so a
+	 * preview card's data-theme can't reset it.
+	 */
+	--font-scale: 1.1;
+	/*
+	 * Number boxes are sized in ch, but the browser's spinner beside the digits keeps its width. Below 110% they'd
+	 * clip their digits, so they use calc(Nch * var(--ch-floor)): never narrower than at 110%, wider above it.
+	 */
+	--ch-floor: max(1, 1.1 / var(--font-scale));
+
 	/* Grid: 12 columns, s → l gutters */
 	--grid-columns: 12;
 	--grid-gutter: var(--space-s-l);
@@ -51,7 +62,11 @@
 	--bg: #f7f2e8;
 	--surface: #fbf8f1;
 	--border: #6d7480;
-	--border-radius: 0;
+	/* Controls (buttons, dropdowns, fields) and cards (tiles, panels, fieldsets): softly rounded, like the toolbar. */
+	--radius: 4px;
+	--radius-card: 6px;
+	/* A painted wash over the page background (see body): Heathermist, Jade Pavilion and Mossbrook have one. */
+	--wash: none;
 
 	--primary: #4b6870;
 	--secondary: #fff5af;
@@ -67,7 +82,6 @@
 
 	--font-display: 'MedievalSharp', 'Metamorphous', serif;
 	--font-ui: 'SF Mono', 'Geist Mono', 'Roboto Mono Variable', ui-monospace, monospace;
-	--font-scale: 1;
 
 	/* Scroll: the sheet the score sits on, its aged edges, the rollers, and headings. */
 	--sheet: #fffdf8;
@@ -116,6 +130,16 @@
 	--fx-eq-screen-edge: var(--screen-edge);
 	--fx-eq-screen-text: #3a3a3a;
 	--fx-eq-screen-shadow: var(--screen-shadow);
+
+	/*
+	 * Fields you type into are paper to write on: the sheet's colour, sunk a little, with the theme's border ink (3 : 1
+	 * on the page). Buttons and dropdowns take the toolbar's ornament hairline instead. Typing lights a soft ring.
+	 */
+	--field: var(--sheet);
+	--field-edge: var(--border);
+	--field-shadow: rgb(60 50 40 / 0.1);
+	--focus-ring: color-mix(in srgb, var(--primary) 32%, transparent);
+	color-scheme: light;
 
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
@@ -192,34 +216,20 @@
 	--inst-32: color-mix(in oklab, var(--neon-32) 72%, #000000);
 }
 
-[data-theme='dark'] {
-	/* "Night garden" (design/VISUAL.md §4.3): warm near-black, not pure black. */
-	--bg: #141113;
-	--surface: #1b1719;
-	--border: #6e6457;
-	--primary: #f4e99f;
-
-	--text: #ffffff;
-	--text-mute: #ffffffaa;
-	--a: #00dddd;
-	--sheet: #0f0c08;
-	--sheet-edge: #2c2213;
-	--rod: #7a6231;
-	--heading: #f4e99f;
-	--a-visited: #dd00dd;
-
-	--orn: #c2a35e;
-	--orn-soft: #b98e93;
-
-	/* Dark screens with a glowing trace. */
-	--glow: #4cd3ff;
-	--glow-theme: #4cd3ff;
+/*
+ * Every dark theme (Dark, Rosesmoke, Ink Moon; src/ui/themes.ts): dark screens with glowing traces, instruments at
+ * full neon and an off-white EQ trace.
+ */
+[data-theme='dark'],
+[data-theme='rosesmoke'],
+[data-theme='inkmoon'] {
 	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
-	--screen-text: #c8d3dc;
 	--screen-shadow: rgb(0 0 0 / 0.6);
 	--dot: #ffffff;
 	--halo: 1;
-	/* Instrument colours at full neon. */
+	--field-shadow: rgb(0 0 0 / 0.45);
+	/* The browser's own parts (number arrows, scrollbars, open dropdown lists) drawn dark too. */
+	color-scheme: dark;
 	--inst-2: var(--neon-2);
 	--inst-3: var(--neon-3);
 	--inst-4: var(--neon-4);
@@ -251,6 +261,37 @@
 	--inst-30: var(--neon-30);
 	--inst-31: var(--neon-31);
 	--inst-32: var(--neon-32);
+
+	--fx-pedal: #ff4747;
+	--fx-saturator: #ff9d3c;
+	--fx-eq: #f1efe9;
+	--fx-off: #6b6b6b;
+	--fx-eq-screen-text: var(--screen-text);
+	--fx-eq-screen-shadow: var(--screen-shadow);
+}
+
+[data-theme='dark'] {
+	/* "Night garden" (design/VISUAL.md §4.3): warm near-black, not pure black. */
+	--bg: #141113;
+	--surface: #1b1719;
+	--border: #6e6457;
+	--primary: #f4e99f;
+
+	--text: #ffffff;
+	--text-mute: #ffffffaa;
+	--a: #00dddd;
+	--sheet: #0f0c08;
+	--sheet-edge: #2c2213;
+	--rod: #7a6231;
+	--heading: #f4e99f;
+	--a-visited: #dd00dd;
+
+	--orn: #c2a35e;
+	--orn-soft: #b98e93;
+
+	--glow: #4cd3ff;
+	--glow-theme: #4cd3ff;
+	--screen-text: #c8d3dc;
 	--screen: #07090c;
 	--screen-edge: #2a2f36;
 	--knob-cap: #1d1f26;
@@ -259,63 +300,263 @@
 
 	--check-bg: #1d1f26;
 	--check-border: #8a8a92;
-
-	--fx-pedal: #ff4747;
-	--fx-saturator: #ff9d3c;
-	--fx-eq: #f1efe9;
-	--fx-off: #6b6b6b;
-	--fx-eq-screen: #07090c;
-	--fx-eq-screen-edge: #2a2f36;
-	--fx-eq-screen-text: #c8d3dc;
-	--fx-eq-screen-shadow: rgb(0 0 0 / 0.6);
-
-	--font-scale: 1.1;
 }
 
-[data-theme='papyrus'] {
-	--bg: #d6c7a6;
-	--surface: #f9f4ce;
-	--border: #814718;
+[data-theme='rosesmoke'] {
+	/* "Rosesmoke": a charcoal wood at night, a plume of pink smoke, green and gold leaves, two white hares. */
+	--bg: #161417;
+	--surface: #1e1b20;
+	--border: #786676;
+	--primary: #eba9c7;
+	--secondary: #9db07f;
+	--accent: #b58fd8;
 
-	--primary: #995241;
-	--secondary: #575b32;
-	--accent: #386399;
-	--bad: #f61828;
+	--text: #f4ede9;
+	--text-mute: #f4ede9aa;
+	--a: #a5cd8f;
+	--a-visited: #d69ad2;
+	--sheet: #110f12;
+	--sheet-edge: #2f2431;
+	--rod: #6f5468;
+	--heading: #eba9c7;
 
-	--text: #362e23;
-	--text-mute: #362e23aa;
-	--a: #4f9200;
-	--sheet: #f3e6bf;
-	--sheet-edge: #c9a566;
-	--rod: #814718;
-	--heading: #7a2e1c;
-	--a-visited: #386399;
+	--orn: #93a874;
+	--orn-soft: #d48aa9;
 
-	--font-scale: 1.1;
+	--glow: #ff9fd6;
+	--glow-theme: #ff9fd6;
+	--screen: #0b090c;
+	--screen-edge: #34293a;
+	--screen-text: #dccbd8;
+	--knob-cap: #231e26;
+	--key-white: #e6ddd8;
+	--key-black: #120f13;
 
-	--orn: #5f6f45;
-	--orn-soft: #a8843f;
+	--check-bg: #231e26;
+	--check-border: #8e7e8b;
+}
 
-	/* Pale parchment screens with a dark amber trace. */
-	--glow: #9a5a10;
-	--glow-theme: #9a5a10;
-	--screen: #fcf7e8;
-	--screen-edge: #c9a566;
-	--screen-grid: color-mix(in srgb, var(--glow) 18%, transparent);
-	--screen-text: #5b4c38;
-	--screen-shadow: rgb(54 46 35 / 0.1);
-	--dot: #362e23;
-	--key-white: #f9f4ce;
-	--key-black: #362e23;
+[data-theme='inkmoon'] {
+	/* "Ink Moon": blue ink washed over a mountain gorge, the full moon in the clouds, a red seal. */
+	--bg: #13171f;
+	--surface: #1a1f29;
+	--border: #5f6b80;
+	--primary: #dfe6f1;
+	--secondary: #8a9bb8;
+	--accent: #7f9cc9;
 
-	--check-bg: #fbf6dc;
-	--check-border: #814718;
+	--text: #eef1f6;
+	--text-mute: #eef1f6aa;
+	--a: #9fc2ea;
+	--a-visited: #c4b2e2;
+	--sheet: #0e1118;
+	--sheet-edge: #252c3c;
+	--rod: #5b6579;
+	--heading: #dfe6f1;
 
+	--orn: #9aaac3;
+	--orn-soft: #c8695d;
+
+	--glow: #a9c9ff;
+	--glow-theme: #a9c9ff;
+	--screen: #080a10;
+	--screen-edge: #283044;
+	--screen-text: #c4cedd;
+	--knob-cap: #1c2230;
+	--key-white: #dce2ea;
+	--key-black: #0d1016;
+
+	--check-bg: #1c2230;
+	--check-border: #8390a6;
+}
+
+/* The light themes besides Light: pale screens with a dark trace, set per theme. */
+[data-theme='papyrus'],
+[data-theme='heathermist'],
+[data-theme='jade'],
+[data-theme='mossbrook'] {
 	--fx-pedal: #d8321f;
 	--fx-saturator: #b2600c;
 	--fx-eq: #2a2219;
-	--fx-off: #9a8e76;
-	--fx-eq-screen-text: #5b4c38;
+}
+
+[data-theme='papyrus'] {
+	/* "Papyrus": a watercolour on old paper: cream, a sage tree on a cliff, mossy rocks, a taupe frame, coral buds. */
+	--bg: #e8dec3;
+	--surface: #f5eed8;
+	--border: #8a7c58;
+
+	--primary: #4f5e32;
+	--secondary: #a3a86f;
+	--accent: #b85a42;
+	--bad: #d0301f;
+
+	--text: #38321f;
+	--text-mute: #38321fbb;
+	--a: #56663a;
+	--a-visited: #8c5536;
+	--sheet: #fbf5e2;
+	--sheet-edge: #d9caa1;
+	--rod: #9b8960;
+	--heading: #56663a;
+
+	--orn: #6f7d4e;
+	--orn-soft: #c27a5a;
+
+	/* Pale parchment screens with a moss trace. */
+	--glow: #5d6a1e;
+	--glow-theme: #5d6a1e;
+	--screen: #fdf9ec;
+	--screen-edge: #d9caa1;
+	--screen-grid: color-mix(in srgb, var(--glow) 18%, transparent);
+	--screen-text: #5a5038;
+	--screen-shadow: rgb(56 50 31 / 0.1);
+	--dot: #38321f;
+	--key-white: #f5eed8;
+	--key-black: #38321f;
+
+	--check-bg: #fbf6e4;
+	--check-border: #8a7c58;
+
+	--fx-off: #a39a80;
+	--fx-eq-screen-text: #5a5038;
+}
+
+[data-theme='heathermist'] {
+	/* "Heathermist": a heather moor dissolving into morning haze. The page itself is a wash, sunlit cream above,
+	   lavender below. */
+	--bg: #ebe5ea;
+	--surface: #f6f1ef;
+	--border: #807386;
+	--wash:
+		radial-gradient(90% 55% at 25% 0%, #fbf3e3 0%, transparent 70%),
+		linear-gradient(#f2ede9 0%, #e9e2ea 50%, #ddd0de 100%);
+
+	--primary: #6a567a;
+	--secondary: #f3e3c4;
+	--accent: #8c6c9c;
+
+	--text: #2e2833;
+	--text-mute: #2e2833bb;
+	--a: #5c4a7a;
+	--a-visited: #7c4a68;
+	--sheet: #fcf9f4;
+	--sheet-edge: #ddd2dc;
+	--rod: #a08f9f;
+	--heading: #5e4d6c;
+
+	--orn: #85769a;
+	--orn-soft: #c99db2;
+
+	--glow: #8a4a78;
+	--glow-theme: #8a4a78;
+	--screen: #fffcf8;
+	--screen-edge: #d8cfd8;
+	--screen-grid: color-mix(in srgb, var(--glow) 16%, transparent);
+	--screen-text: #4c454b;
+	--screen-shadow: rgb(60 48 70 / 0.08);
+	--dot: #2e2833;
+	--key-white: #f6f1ef;
+	--key-black: #2e2833;
+
+	--check-bg: #fffcfa;
+	--check-border: #807386;
+
+	--fx-off: #9d94a0;
+	--fx-eq-screen-text: #4c454b;
+}
+
+[data-theme='jade'] {
+	/* "Jade Pavilion": a blue-green landscape on silk: jade hills, blossoming trees, a temple's red-brown timber and
+	   a vermilion seal. */
+	--bg: #dcd8cb;
+	--surface: #ebe8de;
+	--border: #5f6656;
+	/* Silk with mist drifting in at the top, a blush of blossom low on the left, jade hills below. */
+	--wash:
+		radial-gradient(80% 45% at 70% 0%, #f4f2eb 0%, transparent 70%),
+		radial-gradient(55% 40% at 0% 100%, #e7d4d4 0%, transparent 70%),
+		linear-gradient(#e9e6dc 0%, #dcd8cb 45%, #c8d2c3 100%);
+
+	--primary: #34604f;
+	--secondary: #e9c4c8;
+	--accent: #4c6e86;
+	--bad: #c22f22;
+
+	--text: #22261f;
+	--text-mute: #22261fbb;
+	--a: #2a5f4f;
+	--a-visited: #8a3f3a;
+	--sheet: #f4f2ea;
+	--sheet-edge: #cfc8b5;
+	--rod: #7a4a36;
+	--heading: #8a3b2e;
+
+	--orn: #5a785c;
+	--orn-soft: #d08a97;
+
+	--glow: #2b6e5c;
+	--glow-theme: #2b6e5c;
+	--screen: #fbfaf4;
+	--screen-edge: #cfc8b5;
+	--screen-grid: color-mix(in srgb, var(--glow) 16%, transparent);
+	--screen-text: #464a40;
+	--screen-shadow: rgb(40 45 35 / 0.08);
+	--dot: #22261f;
+	--key-white: #ebe8de;
+	--key-black: #22261f;
+
+	--check-bg: #fbfaf5;
+	--check-border: #5f6656;
+
+	--fx-off: #9a9a8e;
+	--fx-eq-screen-text: #464a40;
+}
+
+[data-theme='mossbrook'] {
+	/* "Mossbrook": a misty stream over mossy boulders, lupines, marigolds and white blossom. */
+	--bg: #d8ddd6;
+	--surface: #e8ebe4;
+	--border: #5d6a58;
+	/* Fog through the trees at the top, lupines low on the left, moss below. */
+	--wash:
+		radial-gradient(70% 50% at 60% 0%, #f2f4f0 0%, transparent 70%),
+		radial-gradient(55% 35% at 0% 100%, #d4d0e5 0%, transparent 70%),
+		linear-gradient(#e6e9e3 0%, #d8ddd6 50%, #c5d1be 100%);
+
+	--primary: #4a6135;
+	--secondary: #e7a24a;
+	--accent: #7a70b0;
+
+	--text: #21271e;
+	--text-mute: #21271ebb;
+	--a: #3d5e2a;
+	--a-visited: #5f4f94;
+	--sheet: #f4f6f1;
+	--sheet-edge: #c8d0c3;
+	--rod: #6a5e4c;
+	--heading: #4a5f34;
+
+	--orn: #677d4c;
+	--orn-soft: #8d82c4;
+
+	/* A lupine trace, so it isn't one more green. */
+	--glow: #5a4ea0;
+	--glow-theme: #5a4ea0;
+	--screen: #fafbf8;
+	--screen-edge: #c8d0c3;
+	--screen-grid: color-mix(in srgb, var(--glow) 16%, transparent);
+	--screen-text: #444c40;
+	--screen-shadow: rgb(35 45 35 / 0.08);
+	--dot: #21271e;
+	--key-white: #e8ebe4;
+	--key-black: #21271e;
+
+	--check-bg: #fafbf8;
+	--check-border: #5d6a58;
+
+	--fx-off: #959b90;
+	--fx-eq-screen-text: #444c40;
 }
 
 *,
@@ -331,7 +572,7 @@ body {
 
 body {
 	margin: 0;
-	background: var(--bg);
+	background: var(--wash), var(--bg);
 	color: var(--text);
 	font-family: var(--font-ui);
 	font-size: calc(var(--step--2) * var(--font-scale));
@@ -405,12 +646,13 @@ a:visited {
 
 button,
 select,
-input {
+input,
+textarea {
 	font: inherit;
 	color: var(--text);
 	background: var(--bg);
-	border: var(--line) solid var(--border);
-	border-radius: var(--border-radius);
+	border: var(--hair) solid var(--orn-line);
+	border-radius: var(--radius);
 	padding: var(--space-3xs) var(--space-2xs);
 }
 
@@ -420,22 +662,70 @@ select {
 	max-width: 100%;
 }
 
+/* Dropdowns draw their own chevron (two gradient triangles in the muted text colour), so they match in every theme. */
+select {
+	appearance: none;
+	padding-right: 1.9em;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--text-mute) 50%),
+		linear-gradient(135deg, var(--text-mute) 50%, transparent 50%);
+	background-position:
+		calc(100% - 1.05em) 55%,
+		calc(100% - 0.73em) 55%;
+	background-size: 0.32em 0.32em;
+	background-repeat: no-repeat;
+}
+
 button:hover,
 select:hover {
 	cursor: pointer;
-	background: var(--button-hover);
+	background-color: var(--button-hover);
+	border-color: var(--orn);
 }
 
 button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
+button:disabled:hover {
+	background-color: var(--bg);
+	border-color: var(--orn-line);
+}
 
+/* Chosen: filled, with a thin inner frame in the page colour (as the toolbar's note lengths). */
 button[aria-pressed='true'],
 button.on {
-	background: var(--primary);
+	background-color: var(--primary);
 	color: var(--bg);
 	border-color: var(--primary);
+	box-shadow: inset 0 0 0 2px var(--bg);
+}
+
+/* Fields you type into: see --field above. */
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+textarea {
+	background-color: var(--field);
+	border-color: var(--field-edge);
+	box-shadow: inset 0 1px 2px var(--field-shadow);
+	cursor: text;
+}
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):focus,
+textarea:focus {
+	outline: none;
+	border-color: var(--primary);
+	box-shadow:
+		inset 0 1px 2px var(--field-shadow),
+		0 0 0 2px var(--focus-ring);
+}
+::placeholder {
+	color: var(--text-mute);
+	opacity: 0.8;
+}
+
+/* Grouped options (render grids, tuning strings): a rounded hairline frame like the cards. */
+fieldset {
+	border: var(--hair) solid var(--orn-line);
+	border-radius: var(--radius-card);
 }
 
 input[type='radio'] {
