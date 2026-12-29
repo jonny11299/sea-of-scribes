@@ -5,15 +5,19 @@
 	import { baseValue, isDotted } from '../engine/durations';
 
 	const mod = isMac ? '⌘' : 'Ctrl+';
-	// Bravura (SMuFL) code points; the font ships with alphaTab.
-	const VALUES: { d: number; glyph: string; name: string }[] = [
-		{ d: 1, glyph: '\uE1D2', name: 'Whole' },
-		{ d: 2, glyph: '\uE1D3', name: 'Half' },
-		{ d: 4, glyph: '\uE1D5', name: 'Quarter' },
-		{ d: 8, glyph: '\uE1D7', name: '8th' },
-		{ d: 16, glyph: '\uE1D9', name: '16th' },
-		{ d: 32, glyph: '\uE1DB', name: '32nd' }
+	// Bravura (SMuFL) code points; the font ships with alphaTab. `mid` is the height of the glyph's middle above
+	// its baseline, in em, measured from the font: Bravura draws stems up from the baseline, so without it the
+	// stemmed notes sit high and their tops are cut off.
+	const VALUES: { d: number; glyph: string; mid: number; name: string }[] = [
+		{ d: 1, glyph: '\uE1D2', mid: 0, name: 'Whole' },
+		{ d: 2, glyph: '\uE1D3', mid: 0.365, name: 'Half' },
+		{ d: 4, glyph: '\uE1D5', mid: 0.367, name: 'Quarter' },
+		{ d: 8, glyph: '\uE1D7', mid: 0.368, name: '8th' },
+		{ d: 16, glyph: '\uE1D9', mid: 0.368, name: '16th' },
+		{ d: 32, glyph: '\uE1DB', mid: 0.443, name: '32nd' }
 	];
+	const DOT = { glyph: '\uE1E7', mid: 0 };
+	const REST = { glyph: '\uE4E5', mid: 0 };
 	let mode = $state<'shapes' | 'pitches'>('pitches');
 
 	const s = $derived.by(() => {
@@ -52,12 +56,12 @@
 <div class="palette" role="toolbar" aria-label="Editing" tabindex="-1" onmousedown={keepFocus}>
 	<div class="group">
 		{#each VALUES as v (v.d)}
-			<button class="glyph" class:on={s.base === v.d} aria-label="{v.name} note" title="{v.name} (Shift+←/→ steps through values)" onclick={() => ed().setValue(frac(1, v.d))}>{v.glyph}</button>
+			<button class="glyph" class:on={s.base === v.d} aria-label="{v.name} note" title="{v.name} (Shift+←/→ steps through values)" onclick={() => ed().setValue(frac(1, v.d))}><span style:--mid="{v.mid}em">{v.glyph}</span></button>
 		{/each}
-		<button class="glyph" class:on={s.dotted} aria-label="Dotted" title="Dotted (.)" onclick={() => ed().toggleDot()}>{'\uE1E7'}</button>
+		<button class="glyph" class:on={s.dotted} aria-label="Dotted" title="Dotted (.)" onclick={() => ed().toggleDot()}><span style:--mid="{DOT.mid}em">{DOT.glyph}</span></button>
 	</div>
 	<div class="group">
-		<button class="glyph" class:on={s.rest} disabled={!s.any} aria-label="Rest" title={s.rest ? 'Turn back into a note (N)' : 'Turn into a rest (R)'} onclick={() => (s.rest ? ed().toNote(app.tab === 'tab' ? 'tab' : 'notate') : ed().toRest())}>{'\uE4E5'}</button>
+		<button class="glyph" class:on={s.rest} disabled={!s.any} aria-label="Rest" title={s.rest ? 'Turn back into a note (N)' : 'Turn into a rest (R)'} onclick={() => (s.rest ? ed().toNote(app.tab === 'tab' ? 'tab' : 'notate') : ed().toRest())}><span style:--mid="{REST.mid}em">{REST.glyph}</span></button>
 		<button class:on={s.tie} disabled={!s.note} title="Tie to the next note (L)" onclick={() => ed().toggleTie()}>Tie</button>
 		<button class:on={s.accent} disabled={!s.note} title="Accent (V)" onclick={() => ed().toggleAccent()}>Accent</button>
 		<button disabled={!s.note} title="Hammer-on or pull-off from the note before (H)" onclick={() => ed().join('legato')}>H/P</button>
@@ -120,8 +124,17 @@
 		width: 1.6em;
 		min-height: 0;
 		height: calc(var(--step--2) * var(--font-scale) * 2.2);
-		padding: 0.25em 0 0;
+		padding: 0;
 		overflow: hidden;
+		display: grid;
+		place-items: center;
+	}
+	/* Bravura's line box is tall and its baseline sits in the middle of it, so with line-height 1 the baseline
+	   lands on the button's centre; shifting down by the glyph's middle puts the glyph itself there. */
+	.glyph span {
+		display: block;
+		line-height: 1;
+		transform: translateY(var(--mid));
 	}
 	.zoom {
 		min-width: 4ch;

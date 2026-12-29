@@ -4,6 +4,7 @@ import { readScore } from '../src/engine/scoreXml';
 import { clickPattern } from '../src/engine/click';
 import { resolveMeasures } from '../src/engine/meter';
 import { DRAFT } from './fixtures';
+import { cloneWithNewIds } from '../src/engine/model';
 
 const ODD = `<score version="0.1">
   <tuning id="drop-d" strings="D2 A2 D3 G3 B3 E4"/>
@@ -114,7 +115,28 @@ describe('click', () => {
 		const c = clickPattern(r[0]);
 		expect(c.map((x) => x.at.n * (16 / x.at.d))).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]);
 		expect(c.filter((x) => x.level !== 'pulse').map((x) => x.level)).toEqual(['bar', 'group', 'group']);
-		const four = resolveMeasures({ name: '', tuning: 'standard', measures: [{ id: 'x', events: [] }] })[0];
+		const four = resolveMeasures({ id: 't', name: '', tuning: 'standard', measures: [{ id: 'x', events: [] }] })[0];
 		expect(clickPattern(four).map((x) => x.level)).toEqual(['bar', 'group', 'group', 'group']);
+	});
+});
+
+describe('adapter: several parts', () => {
+	it('every part becomes a track with its own channels (never 10, the GM drums); the click comes last', () => {
+		const score = readScore(DRAFT);
+		const copy = (id: string, name: string) => ({
+			...score.tracks[0],
+			id,
+			name,
+			measures: score.tracks[0].measures.map((m) => ({ ...m, events: m.events.map((e) => cloneWithNewIds(e)) }))
+		});
+		score.tracks.push(copy('t2', 'Two'), copy('t3', 'Three'));
+		const r = toAlphaTab(score, { view: 'notate', clickTrack: true, part: 1 });
+		expect(r.score.tracks.map((t) => t.name)).toEqual([score.tracks[0].name, 'Two', 'Three', 'Click']);
+		const channels = r.score.tracks.flatMap((t) => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel]);
+		expect(new Set(channels).size).toBe(channels.length);
+		expect(channels).not.toContain(9);
+		// The drawn part's events map to its beats.
+		const id = score.tracks[1].measures[0].events[0].id;
+		expect(r.eventToBeats.get(id)?.[0].voice.bar.staff.track.name).toBe('Two');
 	});
 });

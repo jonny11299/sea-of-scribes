@@ -138,7 +138,7 @@
 	}}
 >
 	<h3 id="unsaved-title">Save first?</h3>
-	<p id="unsaved-text">Opening a new preset will lose unsaved changes.</p>
+	<p id="unsaved-text">Opening a new preset will lose unsaved changes to your instrument.</p>
 	<div class="answers">
 		<button onclick={cancelOpen}>Cancel</button>
 		<button onclick={openWithoutSaving}>Don’t save</button>

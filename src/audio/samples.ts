@@ -1,6 +1,6 @@
 /**
  * Loading sampler slots: samples that ship with the app, and files from an opened song, which are kept in
- * IndexedDB by slot (`user:<slot>`) while it is open. The user's own library is in ui/synth/library.ts.
+ * IndexedDB by instrument and slot (`user:<track>-<slot>`) while it is open. The user's own library is in ui/synth/library.ts.
  */
 import { isAiff, parseAiff, type DecodedSample } from './aiff';
 import { audio } from './context';
@@ -51,9 +51,9 @@ export async function userFile(
 	return r ? { name: r.name, fileName: r.fileName ?? r.name, bytes: r.bytes } : null;
 }
 
-/** Puts a file from a song's folder into a slot. Returns the slot's new source. */
+/** Puts a file from a song's folder into a slot (`key`: which instrument and slot). Returns the slot's new source. */
 export async function storeUserFile(
-	slot: number,
+	slot: number | string,
 	name: string,
 	fileName: string,
 	bytes: ArrayBuffer

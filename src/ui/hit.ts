@@ -12,6 +12,9 @@ type BarBounds = alphaTab.rendering.MasterBarBounds;
 export type ClickTarget = ({ kind: 'select'; eventId: string } | { kind: 'place'; measure: number }) & {
 	/** Where the click is on the staff: 0 = top line, 1 = bottom line. */
 	staffY: number;
+	/** The staff it is on (top line and height), and where a note placed by the click would go across. */
+	staff: { y: number; h: number };
+	x: number;
 };
 
 /** How far above or below a system a click still counts. */
@@ -39,21 +42,24 @@ export function clickTarget(lookup: Lookup, result: AdapterResult, x: number, y:
 	const bar = bars.find((b) => x <= b.visualBounds.x + b.visualBounds.w) ?? bars[bars.length - 1];
 	const ml = result.layout.measures[bar.index];
 	if (!ml) return null;
-	const staff = bar.bars[0]?.visualBounds;
-	const staffY = staff?.h ? (y - staff.y) / staff.h : 0;
+	const sb = bar.bars[0]?.visualBounds;
+	const staff = { y: sb?.y ?? 0, h: sb?.h ?? 0 };
+	const staffY = staff.h ? (y - staff.y) / staff.h : 0;
 	const drawn = bar.bars[0]?.beats ?? [];
 	const last = drawn[drawn.length - 1];
 	const isLastMeasure = bar.index === result.layout.measures.length - 1;
+	// A note placed at the end goes just after the last one drawn; in an empty measure, where its rest is.
+	const endX = !ml.beats.length || !last ? (drawn[0]?.visualBounds.x ?? bar.visualBounds.x + 24) : last.visualBounds.x + last.visualBounds.w + 2 * NOTE_MARGIN;
 
-	if (!ml.beats.length) return { kind: 'place', measure: bar.index, staffY };
+	if (!ml.beats.length) return { kind: 'place', measure: bar.index, staffY, staff, x: endX };
 	const pastEnd = !!last && x > last.visualBounds.x + last.visualBounds.w + NOTE_MARGIN;
-	if (pastEnd && (ml.fill === 'underfull' || isLastMeasure)) return { kind: 'place', measure: bar.index, staffY };
+	if (pastEnd && (ml.fill === 'underfull' || isLastMeasure)) return { kind: 'place', measure: bar.index, staffY, staff, x: endX };
 
 	// Otherwise the beat whose column holds the click (or the first one, for a click on the clef or meter).
 	let hit = drawn[0];
 	for (const b of drawn) if (x >= b.realBounds.x) hit = b;
 	const ref = hit && result.beatToEvent.get(hit.beat.id);
-	return ref ? { kind: 'select', eventId: ref.eventId, staffY } : null;
+	return ref ? { kind: 'select', eventId: ref.eventId, staffY, staff, x: hit.visualBounds.x } : null;
 }
 
 /** The sounding pitch at a height on the staff, in the key. Both clefs are drawn an octave above the sound (8vb). */

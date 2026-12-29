@@ -1,9 +1,10 @@
 <script lang="ts">
 	/**
 	 * The EQ's response with a numbered point per band: drag for frequency and gain, scroll for a mid band's Q,
-	 * double-click to flatten the band.
+	 * double-click to flatten the band. The high- and low-pass points sit on the 0 dB line and move sideways only;
+	 * dragging one switches it on, scrolling sets its resonance, double-clicking switches it on or off.
 	 */
-	import { EQ_RANGE, Q_MAX, Q_MIN, eqDb, type Eq, type EqBand } from '../../audio/fx';
+	import { EQ_RANGE, Q_MAX, Q_MIN, RES_MAX, RES_MIN, eqDb, isCut, type Eq, type EqBand } from '../../audio/fx';
 	import { freqToKnob, knobToFreq, clamp } from '../../audio/patch';
 
 	let { eq, onedit }: { eq: Eq; onedit: (band: number, change: Partial<EqBand>) => void } =
@@ -38,6 +39,9 @@
 	});
 	const fill = $derived(`${curve} L ${w - PAD} ${h / 2} L ${PAD} ${h / 2} Z`);
 
+	/** Where a band's point is drawn: its gain, or the 0 dB line for a cut filter. */
+	const pointDb = (b: EqBand) => (isCut(b) ? 0 : b.gain);
+
 	function at(e: MouseEvent) {
 		const r = svg.getBoundingClientRect();
 		return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -47,7 +51,7 @@
 		let best: number | null = null;
 		let bestD = 20;
 		eq.bands.forEach((b, i) => {
-			const d = Math.hypot(x(b.freq) - p.x, y(b.gain) - p.y);
+			const d = Math.hypot(x(b.freq) - p.x, y(pointDb(b)) - p.y);
 			if (d < bestD) {
 				best = i;
 				bestD = d;
@@ -66,24 +70,26 @@
 		if (dragging === null) return;
 		const p = at(e);
 		const db = ((h / 2 - p.y) / (h / 2)) * SPAN;
-		onedit(dragging, {
-			freq: Math.round(knobToFreq((p.x - PAD) / (w - 2 * PAD))),
-			gain: Math.round(clamp(db, -EQ_RANGE, EQ_RANGE) * 10) / 10
-		});
+		const freq = Math.round(knobToFreq((p.x - PAD) / (w - 2 * PAD)));
+		if (isCut(eq.bands[dragging])) onedit(dragging, { freq, on: true });
+		else onedit(dragging, { freq, gain: Math.round(clamp(db, -EQ_RANGE, EQ_RANGE) * 10) / 10 });
 	}
 	function up() {
 		dragging = null;
 	}
 	function wheel(e: WheelEvent) {
 		const i = dragging ?? nearest(e);
-		if (i === null || eq.bands[i].type !== 'peaking') return; // let the page scroll
+		if (i === null || (eq.bands[i].type !== 'peaking' && !isCut(eq.bands[i]))) return; // let the page scroll
 		e.preventDefault();
 		const q = eq.bands[i].q * (e.deltaY < 0 ? 1.06 : 1 / 1.06);
-		onedit(i, { q: Math.round(clamp(q, Q_MIN, Q_MAX) * 100) / 100 });
+		const [lo, hi] = isCut(eq.bands[i]) ? [RES_MIN, RES_MAX] : [Q_MIN, Q_MAX];
+		onedit(i, { q: Math.round(clamp(q, lo, hi) * 100) / 100 });
 	}
 	function flatten(e: MouseEvent) {
 		const i = nearest(e);
-		if (i !== null) onedit(i, { gain: 0 });
+		if (i === null) return;
+		if (isCut(eq.bands[i])) onedit(i, { on: !eq.bands[i].on });
+		else onedit(i, { gain: 0 });
 	}
 </script>
 
@@ -113,9 +119,9 @@
 		<path class="fill" d={fill} />
 		<path class="curve" d={curve} />
 		{#each eq.bands as b, i (i)}
-			<g class="point" class:active={dragging === i}>
-				<circle cx={x(b.freq)} cy={y(b.gain)} r="8" />
-				<text x={x(b.freq)} y={y(b.gain) + 3.5}>{i + 1}</text>
+			<g class="point" class:active={dragging === i} class:off={isCut(b) && !b.on}>
+				<circle cx={x(b.freq)} cy={y(pointDb(b))} r="8" />
+				<text x={x(b.freq)} y={y(pointDb(b)) + 3.5}>{i + 1}</text>
 			</g>
 		{/each}
 	</svg>
@@ -175,6 +181,10 @@
 		font-size: 10px;
 		text-anchor: middle;
 		opacity: 1;
+	}
+	/* A high- or low-pass that is off: there to grab, but faint. */
+	.point.off {
+		opacity: 0.4;
 	}
 	.point.active circle,
 	.point:hover circle {

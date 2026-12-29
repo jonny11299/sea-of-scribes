@@ -31,7 +31,7 @@
 		try {
 			result = renderTake(take, takeMeters(take), opts);
 			const copy = structuredClone(ed.score);
-			const ms = copy.tracks[0].measures;
+			const ms = copy.tracks[ed.part].measures; // the part being recorded into
 			if (r.replaceTake) {
 				for (const m of ms) m.events = m.events.map((e) => (e.kind === 'note' && e.take === r.replaceTake ? { kind: 'rest', id: e.id, dur: e.dur } : e));
 			}

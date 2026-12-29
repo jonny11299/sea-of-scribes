@@ -5,8 +5,11 @@
 	import { player } from './player';
 	import { toAlphaTab, type AdapterResult } from '../engine/adapter/alphatab';
 	import { groupingToString } from '../engine/meter';
-	import { clickTarget, pitchAt, stringAt } from './hit';
+	import { clickTarget, pitchAt, stringAt, type ClickTarget } from './hit';
+	import { locate } from '../engine/tree';
+	import { midiToName } from '../engine/pitch';
 	import { toString as fracStr } from '../engine/fraction';
+	import { bootDone } from './boot';
 
 	let { view, active }: { view: 'notate' | 'tab'; active: boolean } = $props();
 
@@ -31,6 +34,13 @@
 		return editor().track.measures.every((m) => !m.events.length);
 	});
 	let fillMarks = $state<{ x: number; y: number; text: string; over: boolean }[]>([]);
+	/** Clickable key and time signatures, found among alphaTab's drawn glyphs. */
+	let sigAreas = $state<{ index: number; kind: 'key' | 'time'; x: number; y: number; w: number; h: number }[]>([]);
+	/** Barlines between measures, for the + and ≡ buttons. `index` is the measure after the barline. */
+	let barlines = $state<{ index: number; x: number; y: number; h: number; last: boolean }[]>([]);
+	let barMenu = $state<number | null>(null);
+	/** Where a click would put a note: a notehead (Notate) or a string box (Tab) under the mouse. */
+	let ghost = $state<{ x: number; y: number; space: number; ledgers: number[]; label: string } | null>(null);
 
 	function cssColor(name: string): alphaTab.model.Color {
 		const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#000000';
@@ -83,14 +93,26 @@
 		player.attach(api, startTick);
 		api.postRenderFinished.on(() => {
 			rendered++;
+			bootDone();
+			scheduleSigScan();
 		});
+		// alphaTab draws parts of the page as they scroll into view; their signatures are found when they appear.
+		const observer = new MutationObserver(scheduleSigScan);
+		observer.observe(host, { childList: true, subtree: true });
+		stopObserving = () => observer.disconnect();
 		api.playerReady.on(() => (app.playerReady = true));
 		api.playerStateChanged.on((e) => (app.playing = e.state === alphaTab.synth.PlayerState.Playing));
-		api.error.on((e) => say(`Render error: ${e.message}`));
+		api.error.on((e) => {
+			say(`Render error: ${e.message}`);
+			bootDone();
+		});
 		render();
 	});
 
+	let stopObserving = () => {};
 	onDestroy(() => {
+		stopObserving();
+		cancelAnimationFrame(sigRaf);
 		player.attach(null);
 		api?.destroy();
 		api = null;
@@ -103,8 +125,10 @@
 		raf = requestAnimationFrame(() => {
 			if (!api) return;
 			const score = preview() ?? editor().score;
+			const part = Math.min(editor().part, score.tracks.length - 1);
 			try {
 				result = toAlphaTab(score, {
+					part,
 					view,
 					clickTrack: true,
 					accentGroups: app.settings.accentGroups,
@@ -116,7 +140,8 @@
 				applyAnimations(api.settings);
 				api.settings.display.scale = app.settings.zoom;
 				api.updateSettings();
-				api.renderScore(result.score, [0]);
+				// Only the part being edited is drawn; every part plays.
+				api.renderScore(result.score, [part]);
 				player.setClick(app.settings.metronome, app.settings.metronomeVolume);
 			} catch (e) {
 				say(`Can't draw the score: ${e instanceof Error ? e.message : e}`);
@@ -129,7 +154,7 @@
 	let lastKey = '';
 	$effect(() => {
 		void app.rev;
-		const key = `${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}|${app.settings.animations}`;
+		const key = `${editor().part}|${view}|${app.settings.theme}|${app.settings.groupSize}|${app.previewOn}|${app.previewRev}|${app.settings.accentGroups}|${app.settings.zoom}|${app.settings.animations}`;
 		const xml = app.previewOn ? '' : editor().toXml();
 		if (xml !== lastXml || key !== lastKey) {
 			lastXml = xml;
@@ -184,6 +209,8 @@
 			stringRect = null;
 			barLabels = [];
 			fillMarks = [];
+			barlines = [];
+			sigAreas = [];
 			return;
 		}
 		const ed = editor();
@@ -245,7 +272,8 @@
 				const text = app.settings.showAdditiveTime ? `${groupingToString(r.group)}/${r.time.den}` : groupingToString(r.group);
 				if (r.group.length > 1 || r.changes.group) labels.push({ x: mb.visualBounds.x + 4, y: mb.visualBounds.y, text, index: ml.index });
 			}
-			if (ml.fill !== 'full' && !(ml.index === result.layout.measures.length - 1 && ml.beats.length === 0)) {
+			// An empty measure is a whole-measure rest (an instrument not playing there), not a mistake.
+			if (ml.fill !== 'full' && ml.beats.length > 0) {
 				marks.push({
 					x: mb.visualBounds.x + mb.visualBounds.w - 4,
 					y: mb.visualBounds.y,
@@ -256,6 +284,15 @@
 		}
 		barLabels = labels;
 		fillMarks = marks;
+		const lines: typeof barlines = [];
+		const count = result.layout.measures.length;
+		for (const sys of lookup.staffSystems)
+			for (const mb of sys.bars) {
+				const staff = mb.bars[0]?.visualBounds;
+				if (!staff) continue;
+				lines.push({ index: mb.index + 1, x: mb.visualBounds.x + mb.visualBounds.w, y: staff.y, h: staff.h, last: mb.index === count - 1 });
+			}
+		barlines = lines;
 		// Keep the cursor in view.
 		if (cursorRect && scroller) {
 			const offset = host.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -266,23 +303,140 @@
 		}
 	}
 
-	function onMouseDown(e: MouseEvent) {
-		if (e.button !== 0 || app.previewOn || app.recording || !api || !result) return;
+	// SMuFL ranges: clefs, time signature digits, accidentals.
+	const isClef = (cp: number) => cp >= 0xe050 && cp <= 0xe07f;
+	const isTime = (cp: number) => cp >= 0xe080 && cp <= 0xe09f;
+	const isAccidental = (cp: number) => cp >= 0xe260 && cp <= 0xe26f;
+
+	let sigRaf = 0;
+	function scheduleSigScan() {
+		cancelAnimationFrame(sigRaf);
+		sigRaf = requestAnimationFrame(scanSignatures);
+	}
+
+	/**
+	 * Finds where alphaTab drew each clef, key and time signature (they are text in its music font), so they can
+	 * be clicked. A key of no sharps or flats still gets a narrow strip after the clef.
+	 */
+	function scanSignatures() {
+		const lookup = api?.renderer.boundsLookup;
+		if (!lookup || !result || app.previewOn) {
+			sigAreas = [];
+			return;
+		}
+		const hb = host.getBoundingClientRect();
+		type G = { cp: number; x: number; w: number; y: number };
+		const glyphs: G[] = [];
+		for (const t of host.querySelectorAll('svg text')) {
+			const cp = t.textContent?.codePointAt(0) ?? 0;
+			if (!isClef(cp) && !isTime(cp) && !isAccidental(cp)) continue;
+			const r = t.getBoundingClientRect();
+			// The glyph's baseline: its group's translate, inside the svg part it is drawn on.
+			const m = /translate\(\s*[-\d.]+[ ,]+([-\d.]+)/.exec(t.parentElement?.getAttribute('transform') ?? '');
+			const svg = t.closest('svg')?.getBoundingClientRect();
+			if (!m || !svg) continue;
+			glyphs.push({ cp, x: r.left - hb.left, w: r.width, y: svg.top - hb.top + Number(m[1]) });
+		}
+		const areas: typeof sigAreas = [];
+		for (const sys of lookup.staffSystems)
+			for (const mb of sys.bars) {
+				const bar = mb.bars[0];
+				const staff = bar?.visualBounds;
+				if (!staff) continue;
+				const end = bar.beats[0]?.realBounds.x ?? mb.visualBounds.x + mb.visualBounds.w;
+				const mine = glyphs.filter(
+					(g) => g.x >= mb.visualBounds.x - 2 && g.x + g.w <= end + 2 && g.y >= staff.y - staff.h && g.y <= staff.y + 2 * staff.h
+				);
+				const clef = mine.find((g) => isClef(g.cp));
+				const time = mine.filter((g) => isTime(g.cp));
+				const accs = mine.filter((g) => isAccidental(g.cp));
+				const timeLeft = time.length ? Math.min(...time.map((g) => g.x)) : end;
+				if (time.length) {
+					const right = Math.max(...time.map((g) => g.x + g.w));
+					areas.push({ index: mb.index, kind: 'time', x: timeLeft - 2, y: staff.y, w: right - timeLeft + 4, h: staff.h });
+				}
+				if (view === 'tab') continue; // tab has no key signature
+				if (accs.length) {
+					const left = Math.min(...accs.map((g) => g.x));
+					const right = Math.max(...accs.map((g) => g.x + g.w));
+					areas.push({ index: mb.index, kind: 'key', x: left - 2, y: staff.y, w: right - left + 4, h: staff.h });
+				} else if (clef) {
+					const gapL = clef.x + clef.w;
+					const w = Math.max(10, Math.min(14, timeLeft - gapL));
+					areas.push({ index: mb.index, kind: 'key', x: (gapL + timeLeft) / 2 - w / 2, y: staff.y, w, h: staff.h });
+				}
+			}
+		sigAreas = areas;
+	}
+
+	function openBoxAt(index: number, kind: 'meter' | 'key' | 'bpm') {
+		barMenu = null;
+		editor().goTo(index);
+		app.box = { kind, initial: '' };
+	}
+
+	/** What the mouse is over, and whether a click there places a note (past the end, or on a rest). */
+	function targetAt(e: MouseEvent): { t: ClickTarget; places: boolean; measure: number } | null {
+		if (app.previewOn || app.recording || !api || !result) return null;
 		const lookup = api.renderer.boundsLookup;
-		if (!lookup) return;
+		if (!lookup) return null;
 		const box = host.getBoundingClientRect();
-		const x = e.clientX - box.left;
-		const y = e.clientY - box.top;
+		const t = clickTarget(lookup, result, e.clientX - box.left, e.clientY - box.top);
+		if (!t) return null;
+		if (t.kind === 'place') return { t, places: true, measure: t.measure };
+		const loc = locate(editor().track, t.eventId);
+		return { t, places: loc?.event.kind === 'rest', measure: loc?.measureIndex ?? 0 };
+	}
+
+	function onMouseDown(e: MouseEvent) {
+		if (e.button !== 0) return;
+		const hit = targetAt(e);
+		if (!hit) return;
+		const { t } = hit;
 		const ed = editor();
-		const t = clickTarget(lookup, result, x, y);
-		if (!t) return;
+		ghost = null;
 		if (view === 'tab' && !e.shiftKey) ed.setString(stringAt(t.staffY, ed.tuning.strings.length));
+		const midi = () => (view === 'notate' ? pitchAt(t.staffY, ed.tuning.kind, ed.resolved()[hit.measure].key) : undefined);
+		// Mod+click on a note: add the clicked pitch to its chord (or take it out).
+		if (t.kind === 'select' && view === 'notate' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+			e.preventDefault();
+			ed.toggleChordPitch(midi()!, t.eventId);
+			return;
+		}
 		if (t.kind === 'select') {
-			const str = ed.string;
-			ed.select(t.eventId, e.shiftKey);
-			if (view === 'tab' && !e.shiftKey) ed.setString(str); // the clicked string wins over the note's own
-		} else if (!e.shiftKey)
-			ed.placeAtEnd(t.measure, view, view === 'notate' ? pitchAt(t.staffY, ed.tuning.kind, ed.resolved()[t.measure].key) : undefined);
+			if (hit.places && !e.shiftKey) ed.placeOnRest(t.eventId, view, midi());
+			else {
+				const str = ed.string;
+				ed.select(t.eventId, e.shiftKey);
+				if (view === 'tab' && !e.shiftKey) ed.setString(str); // the clicked string wins over the note's own
+			}
+		} else if (!e.shiftKey) ed.placeAtEnd(t.measure, view, midi());
+	}
+
+	function onMouseMove(e: MouseEvent) {
+		const hit = e.buttons || e.shiftKey ? null : targetAt(e);
+		// With Mod held, a click on a note adds to its chord, so the ghost shows there too (Notate).
+		const chord = !!hit && view === 'notate' && (e.metaKey || e.ctrlKey) && hit.t.kind === 'select';
+		if (!hit?.places && !chord) {
+			ghost = null;
+			return;
+		}
+		const { t } = hit;
+		const ed = editor();
+		if (view === 'tab') {
+			const n = ed.tuning.strings.length;
+			const gap = t.staff.h / (n - 1);
+			ghost = { x: t.x, y: t.staff.y + (stringAt(t.staffY, n) - 1) * gap, space: gap, ledgers: [], label: '' };
+			return;
+		}
+		// Half a staff space per step, counted down from the top line, rounded as pitchAt rounds.
+		const step = t.staff.h / 8;
+		const n = 8 - Math.round((1 - t.staffY) * 8);
+		const ledgers: number[] = [];
+		for (let k = -2; k >= n; k -= 2) ledgers.push(t.staff.y + k * step);
+		for (let k = 10; k <= n; k += 2) ledgers.push(t.staff.y + k * step);
+		const key = ed.resolved()[hit.measure]?.key ?? 0;
+		ghost = { x: t.x, y: t.staff.y + n * step, space: step * 2, ledgers, label: midiToName(pitchAt(t.staffY, ed.tuning.kind, key), key) };
 	}
 
 	function openMeterFor(index: number) {
@@ -291,11 +445,30 @@
 	}
 </script>
 
+<svelte:window
+	onmousedown={(e) => {
+		if (barMenu !== null && !(e.target as HTMLElement).closest('.barline.menu-open')) barMenu = null;
+	}}
+	onkeydowncapture={(e) => {
+		if (barMenu !== null && e.key === 'Escape') {
+			barMenu = null;
+			e.stopPropagation();
+		}
+	}}
+/>
+
 <div class="scroller" bind:this={scroller} inert={!active}>
 	<div class="sheet scroll-paper">
 	<div class="page">
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="at" class:playing={app.playing} bind:this={host} onmousedown={onMouseDown}></div>
+		<div
+			class="at"
+			class:playing={app.playing}
+			bind:this={host}
+			onmousedown={onMouseDown}
+			onmousemove={onMouseMove}
+			onmouseleave={() => (ghost = null)}
+		></div>
 		<div class="overlay">
 			{#each selRects as r, i (i)}
 				<div class="sel" style:left="{r.x}px" style:top="{r.y}px" style:width="{r.w}px" style:height="{r.h}px"></div>
@@ -312,6 +485,73 @@
 			{#if stringRect}
 				<div class="string" style:left="{stringRect.x}px" style:top="{stringRect.y}px" style:width="{stringRect.w}px" style:height="{stringRect.h}px"></div>
 			{/if}
+			{#if ghost && active}
+				{#if view === 'tab'}
+					<div
+						class="ghost-string"
+						style:left="{ghost.x - Math.max(ghost.space * 1.5, 16) / 2 + ghost.space / 2}px"
+						style:top="{ghost.y - ghost.space / 2}px"
+						style:width="{Math.max(ghost.space * 1.5, 16)}px"
+						style:height="{ghost.space}px"
+					></div>
+				{:else}
+					{#each ghost.ledgers as y (y)}
+						<div class="ghost-ledger" style:left="{ghost.x - ghost.space * 0.35}px" style:top="{y}px" style:width="{ghost.space * 1.9}px"></div>
+					{/each}
+					<div
+						class="ghost-head"
+						style:left="{ghost.x}px"
+						style:top="{ghost.y - ghost.space / 2}px"
+						style:width="{ghost.space * 1.2}px"
+						style:height="{ghost.space}px"
+					></div>
+					<span class="ghost-label" style:left="{ghost.x + ghost.space * 1.6}px" style:top="{ghost.y}px">{ghost.label}</span>
+				{/if}
+			{/if}
+			{#each sigAreas as a (a.kind + a.index)}
+				<button
+					class="sig-area"
+					style:left="{a.x}px"
+					style:top="{a.y}px"
+					style:width="{a.w}px"
+					style:height="{a.h}px"
+					aria-label={a.kind === 'key' ? `Key signature at measure ${a.index + 1}` : `Time signature at measure ${a.index + 1}`}
+					title={a.kind === 'key' ? 'Key signature from here (Mod+K)' : 'Meter and grouping from here (T)'}
+					onmouseenter={() => (ghost = null)}
+					onclick={() => openBoxAt(a.index, a.kind === 'key' ? 'key' : 'meter')}
+				></button>
+			{/each}
+			{#each barlines as b (b.index)}
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="barline"
+					class:menu-open={barMenu === b.index}
+					style:left="{b.x}px"
+					style:top="{b.y}px"
+					style:height="{b.h}px"
+					onmouseenter={() => (ghost = null)}
+				>
+					<div class="bar-buttons">
+						<button class="round" aria-label="Insert a measure here" title="Insert a measure here" onclick={() => editor().insertMeasureAt(b.index)}>+</button>
+						{#if !b.last}
+							<button
+								class="round"
+								aria-label="Changes from the next measure"
+								aria-expanded={barMenu === b.index}
+								title="Changes from the next measure"
+								onclick={() => (barMenu = barMenu === b.index ? null : b.index)}>≡</button
+							>
+						{/if}
+					</div>
+					{#if barMenu === b.index}
+						<div class="bar-menu" role="menu">
+							<button role="menuitem" onclick={() => openBoxAt(b.index, 'meter')}>Change time signature</button>
+							<button role="menuitem" onclick={() => openBoxAt(b.index, 'key')}>Change key signature</button>
+							<button role="menuitem" onclick={() => openBoxAt(b.index, 'bpm')}>Change tempo</button>
+						</div>
+					{/if}
+				</div>
+			{/each}
 			{#each barLabels as l (l.index)}
 				<button class="group-label" style:left="{l.x}px" style:top="{l.y}px" onclick={() => openMeterFor(l.index)} title="Meter and grouping (T)">
 					{l.text}
@@ -357,6 +597,8 @@
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
+		/* alphaTab's drawn parts stack themselves; the clickable bits here must be above them. */
+		z-index: 1;
 	}
 	.sel {
 		position: absolute;
@@ -372,6 +614,99 @@
 		position: absolute;
 		border: var(--line) solid var(--primary);
 		background: color-mix(in srgb, var(--primary) 30%, transparent);
+	}
+	/* Key and time signatures: a click opens their box. */
+	.sig-area {
+		position: absolute;
+		pointer-events: auto;
+		padding: 0;
+		border: var(--hair) solid transparent;
+		background: transparent;
+	}
+	.sig-area:hover {
+		border-color: var(--primary);
+		background: var(--selection);
+	}
+	/* Barlines: hovering shows + (insert a measure) and ≡ (changes from the next measure) above the staff. */
+	.barline {
+		position: absolute;
+		width: 10px;
+		transform: translateX(-50%);
+		pointer-events: auto;
+	}
+	.barline:hover,
+	.barline.menu-open {
+		background: color-mix(in srgb, var(--primary) 25%, transparent);
+	}
+	.bar-buttons {
+		position: absolute;
+		bottom: calc(100% + var(--space-3xs));
+		left: 50%;
+		transform: translateX(-50%);
+		display: flex;
+		gap: var(--space-3xs);
+		/* Bridges the gap down to the staff, so the mouse can reach the buttons. */
+		padding-bottom: var(--space-3xs);
+		margin-bottom: calc(-1 * var(--space-3xs));
+		opacity: 0;
+		pointer-events: none;
+	}
+	.barline:hover .bar-buttons,
+	.barline.menu-open .bar-buttons {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	.round {
+		width: 1.9em;
+		height: 1.9em;
+		padding: 0;
+		border-radius: 50%;
+		border-width: var(--hair);
+		border-color: var(--primary);
+		display: grid;
+		place-items: center;
+		line-height: 1;
+	}
+	.bar-menu {
+		position: absolute;
+		top: 0;
+		left: calc(100% + var(--space-3xs));
+		z-index: 2;
+		display: grid;
+		background: var(--surface);
+		border: var(--hair) solid var(--border);
+		white-space: nowrap;
+	}
+	.bar-menu button {
+		border: 0;
+		text-align: left;
+		background: transparent;
+	}
+	.bar-menu button:hover {
+		background: var(--button-hover);
+	}
+	/* Ghost note: where a click would place a note. */
+	.ghost-head {
+		position: absolute;
+		border-radius: 50%;
+		transform: rotate(-20deg);
+		background: color-mix(in srgb, var(--primary) 55%, transparent);
+	}
+	.ghost-ledger {
+		position: absolute;
+		height: var(--hair);
+		background: color-mix(in srgb, var(--primary) 70%, transparent);
+	}
+	.ghost-label {
+		position: absolute;
+		transform: translateY(-50%);
+		font-size: calc(var(--step--2) * var(--font-scale) * 0.85);
+		color: var(--primary);
+	}
+	.ghost-string {
+		position: absolute;
+		border: var(--hair) dashed var(--primary);
+		background: color-mix(in srgb, var(--primary) 15%, transparent);
 	}
 	.group-label {
 		position: absolute;

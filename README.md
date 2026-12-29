@@ -9,7 +9,7 @@ Choices the spec didn't make: [DECISIONS.md](DECISIONS.md). Future features:
 
 ```sh
 npm install
-npm run dev        # Vite + Electron with hot reload
+npm run dev        # Vite + Electron with hot reload (port 5287, or the next free one)
 npm run web        # renderer only, in Chrome/Edge (Web MIDI works there; Safari has none)
 npm test           # engine tests (Vitest)
 npm run check      # type check (svelte-check)

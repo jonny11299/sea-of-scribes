@@ -49,20 +49,29 @@ export interface Saturator {
 	volume: number;
 }
 
-export type EqBandType = 'lowshelf' | 'peaking' | 'highshelf';
+export type EqBandType = 'highpass' | 'lowshelf' | 'peaking' | 'highshelf' | 'lowpass';
 export interface EqBand {
 	type: EqBandType;
 	freq: number;
-	/** dB. */
+	/** dB (shelves and mids; the cut filters have none). */
 	gain: number;
-	/** Mid bands only. */
+	/** Mid bands: width. Cut filters: resonance (0.71 is flat, higher peaks at the cutoff). */
 	q: number;
+	/** Cut filters only: switched on (off by default, so they change nothing until used). */
+	on?: boolean;
 }
 export interface Eq {
 	on: boolean;
-	/** Low shelf, three mids, high shelf. */
+	/** High-pass, low shelf, three mids, high shelf, low-pass: left to right on the curve. */
 	bands: EqBand[];
 }
+
+/** A high- or low-pass band (no gain; its own switch). */
+export const isCut = (b: EqBand) => b.type === 'highpass' || b.type === 'lowpass';
+/** The cut filters' resonance range, and the flat (Butterworth) value. */
+export const RES_MIN = 0.5;
+export const RES_MAX = 12;
+export const RES_FLAT = Math.SQRT1_2;
 
 export interface Fx {
 	pedal: Pedal;
@@ -110,11 +119,13 @@ export function defaultFx(): Fx {
 		eq: {
 			on: false,
 			bands: [
+				{ ...band('highpass', 40, RES_FLAT), on: false },
 				band('lowshelf', 100),
 				band('peaking', 300),
 				band('peaking', 1000),
 				band('peaking', 3500),
-				band('highshelf', 8000)
+				band('highshelf', 8000),
+				{ ...band('lowpass', 16000, RES_FLAT), on: false }
 			]
 		}
 	};
@@ -133,10 +144,15 @@ export function migrateFx(raw: unknown): Fx {
 			filter: { ...d.saturator.filter, ...r.saturator?.filter },
 			color: { ...d.saturator.color, ...r.saturator?.color }
 		},
-		// The band's kind comes from its place, whatever was saved.
+		// The band's kind comes from its place, whatever was saved. Songs from before the cut filters saved five
+		// bands (low shelf … high shelf): they are the middle five now.
 		eq: {
 			on: r.eq?.on ?? d.eq.on,
-			bands: d.eq.bands.map((b, i) => ({ ...b, ...r.eq?.bands?.[i], type: b.type }))
+			bands: d.eq.bands.map((b, i) => {
+				const saved = r.eq?.bands;
+				const from = saved?.length === 5 ? saved[i - 1] : saved?.[i];
+				return { ...b, ...from, type: b.type };
+			})
 		}
 	};
 }
@@ -215,13 +231,20 @@ export function widthToQ(width: number): number {
 
 /** Web Audio's biquad response in dB at `f`, for an EQ band. */
 export function bandDb(b: EqBand, f: number, sampleRate = 48000): number {
+	if (isCut(b) && !b.on) return 0;
 	const A = Math.pow(10, b.gain / 40);
 	const w0 = (2 * Math.PI * Math.min(b.freq, sampleRate / 2)) / sampleRate;
 	const cos = Math.cos(w0);
 	const sin = Math.sin(w0);
 	let n: number[];
 	let d: number[];
-	if (b.type === 'peaking') {
+	if (isCut(b)) {
+		const al = sin / (2 * b.q);
+		const k = b.type === 'lowpass' ? 1 - cos : 1 + cos;
+		const s = b.type === 'lowpass' ? 1 : -1;
+		n = [k / 2, s * k, k / 2];
+		d = [1 + al, -2 * cos, 1 - al];
+	} else if (b.type === 'peaking') {
 		const al = sin / (2 * b.q);
 		n = [1 + al * A, -2 * cos, 1 - al * A];
 		d = [1 + al / A, -2 * cos, 1 - al / A];

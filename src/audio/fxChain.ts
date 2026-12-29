@@ -13,7 +13,10 @@ import {
 	pedalShape,
 	satShape,
 	widthToQ,
+	isCut,
+	RES_FLAT,
 	type Eq,
+	type EqBand,
 	type Fx,
 	type Pedal,
 	type PedalType,
@@ -259,22 +262,38 @@ class EqFx {
 	readonly stage: Stage;
 	private readonly bands: BiquadFilterNode[];
 
-	constructor(ctx: BaseAudioContext, eq: Eq) {
+	constructor(
+		private ctx: BaseAudioContext,
+		eq: Eq
+	) {
 		this.stage = new Stage(ctx, eq.on, null);
-		this.bands = eq.bands.map(
-			(b) => new BiquadFilterNode(ctx, { type: b.type, frequency: b.freq, gain: b.gain, Q: b.q })
-		);
+		this.bands = eq.bands.map((b) => {
+			const v = this.values(b);
+			return new BiquadFilterNode(ctx, { type: b.type, frequency: v.freq, gain: b.gain, Q: v.q });
+		});
 		let at: AudioNode = this.stage.wetIn;
 		for (const b of this.bands) at = at.connect(b);
 		at.connect(this.stage.wetOut);
 	}
 
+	/**
+	 * What a band's node is set to. Web Audio reads a high- or low-pass Q in dB. A cut filter that is off glides out
+	 * of the way (high-pass to 10 Hz, low-pass to the top of the range, both flat), so switching it doesn't click.
+	 */
+	private values(b: EqBand): { freq: number; q: number } {
+		if (!isCut(b)) return { freq: b.freq, q: b.q };
+		const flat = 20 * Math.log10(RES_FLAT);
+		if (!b.on) return { freq: b.type === 'highpass' ? 10 : this.ctx.sampleRate / 2, q: flat };
+		return { freq: b.freq, q: 20 * Math.log10(b.q) };
+	}
+
 	update(set: Set, eq: Eq) {
 		this.stage.update(set, eq.on);
 		eq.bands.forEach((b, i) => {
-			set(this.bands[i].frequency, b.freq);
+			const v = this.values(b);
+			set(this.bands[i].frequency, v.freq);
 			set(this.bands[i].gain, b.gain);
-			set(this.bands[i].Q, b.q);
+			set(this.bands[i].Q, v.q);
 		});
 	}
 }

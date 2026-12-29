@@ -14,6 +14,8 @@ export interface SongNote {
 	off: number;
 	key: number;
 	vel: number;
+	/** The part (track) it belongs to: its instrument plays it. */
+	part: number;
 }
 
 /** Pairs note-ons with note-offs on `track` and converts ticks to ms through the tempo changes. */
@@ -48,10 +50,17 @@ export function songNotes(events: SongEvent[], division: number, track = 0): Son
 		} else {
 			const n = open.get(id)?.shift();
 			if (n)
-				notes.push({ on: n.on, off: Math.max(n.on + 1, toMs(e.tick)), key: n.key, vel: n.vel });
+				notes.push({ on: n.on, off: Math.max(n.on + 1, toMs(e.tick)), key: n.key, vel: n.vel, part: track });
 		}
 	}
 	return notes.sort((a, b) => a.on - b.on || a.key - b.key);
+}
+
+/** Every part's notes (tracks 0 … parts − 1), in time order. */
+export function partNotes(events: SongEvent[], division: number, parts: number): SongNote[] {
+	const all: SongNote[] = [];
+	for (let p = 0; p < parts; p++) all.push(...songNotes(events, division, p));
+	return all.sort((a, b) => a.on - b.on || a.part - b.part || a.key - b.key);
 }
 
 export type Timed = { at: number; kind: 'on' | 'off'; note: SongNote };

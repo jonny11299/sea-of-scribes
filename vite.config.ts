@@ -11,7 +11,8 @@ export default defineConfig({
 		}),
 		alphaTab()
 	],
-	server: { port: 5287, strictPort: true },
+	// 5287, or the next free port if it's taken (scripts/dev.mjs tells Electron which).
+	server: { port: 5287, strictPort: false },
 	build: { outDir: 'dist', target: 'chrome130' },
 	test: {
 		include: ['test/**/*.test.ts'],

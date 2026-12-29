@@ -29,7 +29,10 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: '← →', does: 'Previous / next note. Going past the last note adds a new one.', tab: 'Past the end adds an empty slot for a fret.' },
 			{ keys: '↑ ↓', does: 'Move the note up or down one step of the key.', tab: 'Move the cursor to the string above or below.' },
 			{ keys: 'Click a note', does: 'Put the cursor on it.', tab: 'Also picks that string.' },
-			{ keys: 'Click after the last note', does: 'Place a note at the pitch you clicked.', tab: 'Place an open-string note on the string you clicked.' },
+			{ keys: 'Click after the last note, or on a rest', does: 'Place a note at the pitch you clicked. A faint note under the mouse shows where it will go.', tab: 'Place an open-string note on the string you clicked.' },
+			{ keys: 'Click the key or time signature', does: 'Change it from that measure. With no sharps or flats, the key is the thin strip after the clef.', tab: 'Time signature only.' },
+			{ keys: 'Hover a barline', does: '+ adds a measure there; ≡ changes the time signature, key or tempo from the next measure.' },
+			{ keys: 'Instrument tabs', does: 'Under the toolbar (and above Preset on the Synth Engine page): click one to edit that instrument. Click the current name to rename it; the dot picks its colour; + Instrument adds one.' },
 			{ keys: 'Space', does: 'Play from the cursor. Space again stops.' },
 			{ keys: 'Escape', does: 'Drop a selected range back to a single note.' }
 		]
@@ -51,7 +54,7 @@ export const GLOSSARY: GlossarySection[] = [
 		intro: 'Shift makes the arrow keys change the note instead of moving around.',
 		rows: [
 			{ keys: 'Shift + ↑ ↓', does: 'Move the note up or down an octave.', tab: 'Fret up or down one on the same string.' },
-			{ keys: 'Shift + ← →', does: 'Shorter / longer: 8th ↔ quarter ↔ half… A longer note writes over what comes after it and ties over the barline.', tab: 'Same; + and − work too.' },
+			{ keys: 'Shift + ← →', does: 'Shorter / longer: 8th ↔ quarter ↔ half…, in place: nothing after it moves. Shorter leaves rests after it. Longer writes over its own measure, and over the barline only into rests (at the end of the song it ties into a new measure).', tab: 'Same; + and − work too.' },
 			{ keys: 'Shift + click', does: 'Select everything from the cursor to that note.' },
 			{ keys: 'Shift + B', does: 'Tempo (BPM) box.' },
 			{ keys: 'Shift + /', does: 'Beam this note to the one before it, even across a beat group. Press again to undo.' }
@@ -67,9 +70,10 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: `${MOD} + A`, does: 'Select every note.' },
 			{ keys: `${MOD} + B`, does: 'Add a measure after this one.' },
 			{ keys: `${MOD} + Backspace`, does: 'Delete the selected measures.' },
+			{ keys: `${MOD} + click a note`, does: 'Add the pitch you clicked to the chord, or take it out.', tab: 'In Tab, type a fret on another string.' },
 			{ keys: `${MOD} + T  /  ${MOD} + K`, does: 'Time signature box / key signature box.' },
 			{ keys: `${MOD} + Z  /  ${MOD} + Shift + Z`, does: isMac ? 'Undo / redo.' : 'Undo / redo. Ctrl + Y redoes too.' },
-			{ keys: `${MOD} + C  X  V`, does: 'Copy, cut, paste the selection.' },
+			{ keys: `${MOD} + C  X  V`, does: 'Copy, cut, paste. Paste writes over the selection from its start; paste again to repeat it after.' },
 			{ keys: `${MOD} + S  /  ${MOD} + Shift + S`, does: 'Save / save as.' },
 			{ keys: `${MOD} + O  /  ${MOD} + N`, does: 'Open a song / start a new one.' },
 			{ keys: `${MOD} + E`, does: 'Export a Guitar Pro (.gp) file.' }
@@ -77,7 +81,11 @@ export const GLOSSARY: GlossarySection[] = [
 	},
 	{
 		title: `${ALT}`,
-		rows: [{ keys: `${ALT} + G`, does: 'Rotate how the measure is grouped: 3+2+2 → 2+2+3 → 2+3+2.' }]
+		rows: [
+			{ keys: `${ALT} + G`, does: 'Rotate how the measure is grouped: 3+2+2 → 2+2+3 → 2+3+2.' },
+			{ keys: `${ALT} + ↑ ↓`, does: 'Move the note to the string above or below, keeping its pitch (the fret changes).', tab: 'The note on the cursor string; the cursor goes with it.' },
+			{ keys: `${ALT} + 2 … 9`, does: 'Add a note that interval above the chord: 3 a third, 5 a fifth (in the key). With Shift, below.' }
+		]
 	},
 	{
 		title: 'Hotkeys',
@@ -98,8 +106,8 @@ export const GLOSSARY: GlossarySection[] = [
 		title: 'The boxes',
 		intro: 'Time signature, key, tempo and tuplet boxes all work the same way.',
 		rows: [
-			{ keys: 'Enter', does: 'Apply to the selected measures.' },
-			{ keys: 'Shift + Enter', does: 'Time signature only: apply until the next time signature change.' },
+			{ keys: 'Enter', does: 'Apply here: the selected measures.' },
+			{ keys: 'Shift + Enter', does: 'Time signature only: apply onwards, until the next time signature change or the end of the song.' },
 			{ keys: 'Escape', does: 'Close without changing anything.' },
 			{ keys: 'What to type', does: 'Time: 7/8 or 8+7+8/16 (the plus signs set the grouping). Key: 2#, 3b, 0 or a name like D. Tempo: a number. Tuplet: 3 or 5:4.' }
 		]

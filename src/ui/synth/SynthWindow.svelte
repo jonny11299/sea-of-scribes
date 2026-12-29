@@ -10,6 +10,7 @@
 	import Keyboard from './Keyboard.svelte';
 	import Effects from './Effects.svelte';
 	import PresetCard from './PresetCard.svelte';
+	import InstrumentTabs from '../InstrumentTabs.svelte';
 	import SampleBrowser from './SampleBrowser.svelte';
 	import { library } from './library.svelte';
 	import { onMount } from 'svelte';
@@ -351,6 +352,8 @@
 <svelte:window onfocus={() => library.refresh()} />
 
 <div class="synth-page">
+	<!-- Which instrument's sound this page shows. -->
+	<InstrumentTabs />
 	<PresetCard />
 
 	<header class="top">

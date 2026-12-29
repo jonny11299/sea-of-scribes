@@ -17,7 +17,11 @@
 		OUTPUT_RANGE,
 		Q_MAX,
 		Q_MIN,
+		RES_FLAT,
+		RES_MAX,
+		RES_MIN,
 		TONE_RANGE,
+		isCut,
 		VOLUME_RANGE,
 		dbToGain,
 		defaultFx,
@@ -63,7 +67,7 @@
 		{ id: 'bandpass', label: 'BP', title: 'Band-pass' },
 		{ id: 'highpass', label: 'HP', title: 'High-pass' }
 	];
-	const BANDS = ['Low shelf', 'Mid 1', 'Mid 2', 'Mid 3', 'High shelf'];
+	const BANDS = ['High-pass', 'Low shelf', 'Mid 1', 'Mid 2', 'Mid 3', 'High shelf', 'Low-pass'];
 
 	/** Sets values on one part of the effects and applies them. */
 	function edit<T extends object>(part: T, change: Partial<T>) {
@@ -88,6 +92,11 @@
 		toPos: freqToKnob,
 		fromPos: (q: number) => Math.round(knobToFreq(q)),
 		format: formatFreq
+	};
+	const resKnob = {
+		toPos: (v: number) => Math.log(v / RES_MIN) / Math.log(RES_MAX / RES_MIN),
+		fromPos: (p: number) => Math.round(RES_MIN * Math.pow(RES_MAX / RES_MIN, p) * 100) / 100,
+		format: (v: number) => v.toFixed(2)
 	};
 	const qKnob = {
 		toPos: (v: number) => Math.log(v / Q_MIN) / Math.log(Q_MAX / Q_MIN),
@@ -345,8 +354,17 @@
 			<div class="bands">
 				{#each fx.eq.bands as b, i (i)}
 					<fieldset class="box">
-						<legend>{i + 1} · {BANDS[i]}</legend>
-						<div class="knobrow">
+						{#if isCut(b)}
+							<legend>
+								<label title={b.type === 'highpass' ? 'Cuts below the frequency' : 'Cuts above the frequency'}>
+									<input type="checkbox" checked={!!b.on} onchange={(e) => edit(b, { on: e.currentTarget.checked })} />
+									{i + 1} · {BANDS[i]}
+								</label>
+							</legend>
+						{:else}
+							<legend>{i + 1} · {BANDS[i]}</legend>
+						{/if}
+						<div class="knobrow" class:idle={isCut(b) && !b.on}>
 							<Knob
 								size="s"
 								label="Freq"
@@ -355,13 +373,25 @@
 								reset={start.eq.bands[i].freq}
 								onchange={(freq) => edit(b, { freq })}
 							/>
-							<Knob
-								size="s"
-								label="Gain"
-								value={b.gain}
-								{...db(EQ_RANGE)}
-								onchange={(gain) => edit(b, { gain })}
-							/>
+							{#if isCut(b)}
+								<Knob
+									size="s"
+									label="Res"
+									title="Resonance: a peak at the cutoff (0.71 is none)"
+									value={b.q}
+									{...resKnob}
+									reset={RES_FLAT}
+									onchange={(q) => edit(b, { q })}
+								/>
+							{:else}
+								<Knob
+									size="s"
+									label="Gain"
+									value={b.gain}
+									{...db(EQ_RANGE)}
+									onchange={(gain) => edit(b, { gain })}
+								/>
+							{/if}
 							{#if b.type === 'peaking'}
 								<Knob
 									size="s"
@@ -408,7 +438,7 @@
 	}
 	.bands {
 		display: grid;
-		grid-template-columns: 2fr 3fr 3fr 3fr 2fr;
+		grid-template-columns: 2fr 2fr 3fr 3fr 3fr 2fr 2fr;
 		gap: var(--space-2xs);
 	}
 	.row {
@@ -483,14 +513,18 @@
 		.split {
 			grid-template-columns: minmax(0, 1fr);
 		}
+		/* Two rows: cut filters and shelves, then the mids. */
 		.bands {
-			grid-template-columns: repeat(6, 1fr);
+			grid-template-columns: repeat(12, 1fr);
 		}
 		.bands .box {
-			grid-column: span 2;
-		}
-		.bands .box:nth-child(n + 4) {
 			grid-column: span 3;
+		}
+		.bands .box:nth-child(3),
+		.bands .box:nth-child(4),
+		.bands .box:nth-child(5) {
+			grid-column: span 4;
+			grid-row: 2;
 		}
 	}
 	@media (max-width: 50em) {

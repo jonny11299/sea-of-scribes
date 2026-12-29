@@ -11,7 +11,7 @@ A cross-platform notation app that records a MIDI guitar live into standard nota
 - **Headline feature:** real-time recording to notation and tab. Guitar Pro’s MIDI capture is step-by-step only, not real time.
 - **Second feature:** fast keyboard entry with hotkeys, and tuplets and odd meters that are quick to create and change.
 
-**Non-goals for v1:** replacing Guitar Pro’s full feature set, print engraving quality, multi-instrument scores, our own synth (alphaTab handles playback until then).
+**Non-goals for v1:** replacing Guitar Pro’s full feature set, print engraving quality, our own synth (alphaTab handles playback until then). Multi-instrument scores were a non-goal; they are now specified under [Instruments](#instruments).
 
 ## Notes for the builder
 
@@ -453,7 +453,16 @@ Below the sampler on the Synth Engine page, acting on the waveform synth and sam
 
 1. **Pedal (red):** Overdrive, Distortion or Fuzz, with Gain, Bass, Mid (at 500 Hz, 1 or 2 kHz), Treble, Sub, Output, Mix and Volume. After Ableton's Pedal.
 2. **Saturator (orange):** eight curves (Tube, Soft clip, Hard clip, Diode, Lin fold, Sine fold, Rectify, Crush), Drive, Output, Mix and Volume. A filter before or after the curve, as in Serum's distortion; Color and a soft clip on the output, as in Ableton's Saturator.
-3. **EQ (off-white in the dark theme, near-black in the light ones):** low shelf, three mid bands with variable Q, high shelf.
+3. **EQ (off-white in the dark theme, near-black in the light ones):** seven sections, left to right: high-pass, low shelf, three mid bands with variable Q, high shelf, low-pass. The high- and low-pass have their own switch (off by default), a cutoff and a resonance, at 12 dB an octave.
+
+### Instruments
+
+A song can have several instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound; meter, key and tempo are shared, so every part has the same measures.
+
+- **Instrument tabs:** above Preset on the Synth Engine page, and under the toolbar in Notate and Tab. Click a tab to edit that instrument; click the current one's name to rename it; the swatch to its right picks one of 32 colours; × removes it (undoable); + Instrument adds one.
+- **Colour:** the instrument being edited sets the app's primary colour. The first is cyan (#18d8fc), the second neon pink, then other bright colours. The rest of the theme stays.
+- **Notate and Tab** show the instrument being edited; every instrument plays.
+- **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning` and `color`) and synth.json (one patch per instrument).
 
 ### Sample start
 

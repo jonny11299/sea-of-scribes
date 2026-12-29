@@ -1,8 +1,10 @@
 /**
- * The Synth Engine's live state: the song's sound (the patch), the engine playing it, and what's loaded in the
- * sampler slots. The sound belongs to the song: it is saved in the project folder (synth.json, sample files
- * in sounds/), changing it marks the song unsaved, and a new song starts with the default (grand piano).
- * Score playback goes through `playback`, kept in step with alphaTab by the player.
+ * The Synth Engine's live state: each instrument's sound (its patch), the engine playing it, and what's loaded
+ * in its sampler slots. `synth` and `engine` are the instrument being edited; switching instruments swaps
+ * them, so the Synth Engine page always shows the current one. The sound belongs to the song: it is saved in the
+ * project folder (synth.json, sample files in sounds/), changing it marks the song unsaved, and a new song (or a
+ * new instrument) starts with the default (grand piano). Score playback goes through `playback`, which sends
+ * each part's notes to its instrument's engine, kept in step with alphaTab by the player.
  */
 import { Engine } from '../../audio/engine';
 import { Playback } from '../../audio/playback';
@@ -25,26 +27,101 @@ import { addSample, fileNameFor, readFile, writePreset } from './library';
 import { library, sampleName, type PresetEntry } from './library.svelte';
 import { writePresetFile } from './presetFile';
 
-export const synth = $state({
-	patch: defaultPatch(),
-	/** Per slot: a waveform picture, loading state and errors. */
-	slots: [0, 1, 2].map(() => ({
+const newSlots = () =>
+	[0, 1, 2].map(() => ({
 		peaks: [] as { min: number; max: number }[],
 		seconds: 0,
 		loading: false,
 		error: '',
 		hasLoop: false
-	}))
+	}));
+type SlotInfo = ReturnType<typeof newSlots>[number];
+
+export const synth = $state({
+	patch: defaultPatch(),
+	/** Per slot: a waveform picture, loading state and errors. */
+	slots: newSlots()
 });
 
-export const engine = new Engine($state.snapshot(synth.patch) as Patch);
-export const playback = new Playback(engine);
+/** One instrument's sound. `patch` and `slots` are the live (reactive) objects `synth` shows while it is current. */
+interface PartSound {
+	patch: Patch;
+	slots: SlotInfo[];
+	engine: Engine;
+	/** Counts loads per slot, so a slow one that has been overtaken is dropped. */
+	loads: number[];
+}
 
-/** Pushes the patch to the engine. */
-function apply() {
-	engine.patch = $state.snapshot(synth.patch) as Patch;
-	engine.update();
-	playback.enabled = synth.patch.engine === 'synth';
+/**
+ * Sounds by track id. A removed part's sound is kept, so undoing the removal brings it back; opening or
+ * starting a song clears them.
+ */
+const sounds = new Map<string, PartSound>();
+let currentId = '';
+
+/** The engine of the instrument being edited (a live binding: it changes when the instrument does). */
+export let engine = new Engine($state.snapshot(synth.patch) as Patch);
+
+const first: PartSound = { patch: synth.patch, slots: synth.slots, engine, loads: [0, 0, 0] };
+const cur = (): PartSound => sounds.get(currentId) ?? first;
+
+/** The sound for a track, made with the default patch the first time. */
+function soundFor(trackId: string): PartSound {
+	let ps = sounds.get(trackId);
+	if (!ps && !sounds.size) {
+		// The app's first instrument: the sound the page started with.
+		sounds.set(trackId, first);
+		currentId ||= trackId;
+		return first;
+	}
+	if (!ps) {
+		const patch = defaultPatch();
+		ps = { patch, slots: newSlots(), engine: new Engine(structuredClone(patch)), loads: [0, 0, 0] };
+		sounds.set(trackId, ps);
+		apply(ps);
+		ps.patch.sampler.slots.forEach((_, i) => void refreshSlot(i, ps));
+	}
+	return ps;
+}
+
+/** The sound playing part `p` of the song being edited. */
+function soundForPart(p: number): PartSound | null {
+	const t = editor().score.tracks[p];
+	return t ? soundFor(t.id) : null;
+}
+
+/** Whether part `p` plays through the Synth Engine (otherwise through alphaTab's General MIDI). */
+export function partPlaysSynth(p: number): boolean {
+	return soundForPart(p)?.patch.engine === 'synth';
+}
+
+export const playback = new Playback(
+	(p) => {
+		const ps = soundForPart(p);
+		return ps && ps.patch.engine === 'synth' ? ps.engine : null;
+	},
+	() => [...sounds.values()].map((s) => s.engine)
+);
+
+/** Shows another instrument's sound on the Synth Engine page (the part being edited). */
+export function selectSound(trackId: string) {
+	if (trackId === currentId) return;
+	const ps = soundFor(trackId);
+	currentId = trackId;
+	synth.patch = ps.patch;
+	synth.slots = ps.slots;
+	// The state now holds them as reactive proxies: keep those, so edits on the page reach this instrument.
+	ps.patch = synth.patch;
+	ps.slots = synth.slots;
+	engine = ps.engine;
+	onEngineChange?.();
+}
+
+/** Pushes a patch to its engine. */
+function apply(ps: PartSound = cur()) {
+	ps.engine.patch = $state.snapshot(ps.patch) as Patch;
+	ps.engine.update();
+	playback.enabled = [...sounds.values()].some((s) => s.patch.engine === 'synth') || cur().patch.engine === 'synth';
 	onEngineChange?.();
 }
 
@@ -90,6 +167,7 @@ export function applyPreset(preset: PresetEntry) {
 	next.presetId = preset.id;
 	next.edited = false;
 	synth.patch = next;
+	cur().patch = synth.patch; // the instrument keeps the new sound (as the live proxy)
 	changed(false);
 	next.sampler.slots.forEach((s, i) => {
 		if (s.src !== old.sampler.slots[i].src) void refreshSlot(i);
@@ -141,36 +219,33 @@ function exact(b: Uint8Array): ArrayBuffer {
 	return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 }
 
-function show(i: number, s: DecodedSample | null) {
-	const info = synth.slots[i];
-	engine.setSample(i, s);
+function show(ps: PartSound, i: number, s: DecodedSample | null) {
+	const info = ps.slots[i];
+	ps.engine.setSample(i, s);
 	info.peaks = s ? peaks(s.channels, 160) : [];
 	info.seconds = s ? s.channels[0].length / s.sampleRate : 0;
 	info.hasLoop = !!s?.loop;
 }
 
-/** Counts loads per slot, so a slow one that has been overtaken is dropped. */
-const loads = [0, 0, 0];
-
 /** (Re)loads a slot's audio from its source. */
-export async function refreshSlot(i: number) {
-	const { src } = synth.patch.sampler.slots[i];
-	const info = synth.slots[i];
-	const load = ++loads[i];
+export async function refreshSlot(i: number, ps: PartSound = cur()) {
+	const { src } = ps.patch.sampler.slots[i];
+	const info = ps.slots[i];
+	const load = ++ps.loads[i];
 	info.error = '';
 	info.loading = !!src;
-	if (!src) return show(i, null);
+	if (!src) return show(ps, i, null);
 	try {
 		const s = await readSource(src);
-		if (load !== loads[i]) return;
-		show(i, s);
+		if (load !== ps.loads[i]) return;
+		show(ps, i, s);
 		if (!s) info.error = 'Sample missing — load it again';
 	} catch (e) {
-		if (load !== loads[i]) return;
-		show(i, null);
+		if (load !== ps.loads[i]) return;
+		show(ps, i, null);
 		info.error = e instanceof Error ? e.message : String(e);
 	} finally {
-		if (load === loads[i]) info.loading = false;
+		if (load === ps.loads[i]) info.loading = false;
 	}
 }
 
@@ -206,8 +281,9 @@ export async function importSample(file: File): Promise<string> {
 
 /** Loads a file from outside: it is copied into the user's samples and plays from there. */
 export async function loadSlotFile(i: number, file: File) {
-	const info = synth.slots[i];
-	const load = ++loads[i];
+	const ps = cur();
+	const info = ps.slots[i];
+	const load = ++ps.loads[i];
 	info.loading = true;
 	info.error = '';
 	try {
@@ -219,19 +295,19 @@ export async function loadSlotFile(i: number, file: File) {
 			src = LIB_PREFIX + (await addSample(file.name, new Uint8Array(bytes)));
 		} catch (e) {
 			// Still playable, and saved with the song.
-			src = await storeUserFile(i, sampleName(file.name), file.name, bytes);
+			src = await storeUserFile(`${currentId}-${i}`, sampleName(file.name), file.name, bytes);
 			note = `Not copied to your samples: ${e instanceof Error ? e.message : e}`;
 		}
-		if (load !== loads[i]) return;
+		if (load !== ps.loads[i]) return;
 		fillSlot(i, src, sampleName(file.name));
-		show(i, sample);
+		show(ps, i, sample);
 		info.error = note;
 		await library.refresh();
 	} catch (e) {
-		if (load === loads[i])
+		if (load === ps.loads[i])
 			info.error = `Can't read ${file.name}: ${e instanceof Error ? e.message : e}`;
 	} finally {
-		if (load === loads[i]) info.loading = false;
+		if (load === ps.loads[i]) info.loading = false;
 	}
 }
 
@@ -257,55 +333,91 @@ async function slotFile(src: string | null) {
 	return bytes && { fileName, bytes: exact(bytes) };
 }
 
-/** The sound to save with the song: the patch as JSON, with picked samples as files in sounds/. */
+/** Sample files of part `p` in sounds/: the first part's as before (slot1-…), the others' as p2-slot1-… */
+const soundFilePrefix = (p: number) => (p === 0 ? '' : `p${p + 1}-`);
+
+/**
+ * The sound to save with the song: each instrument's patch as JSON, with picked samples as files in sounds/.
+ * One instrument is saved as its patch alone, as before; several as `{ "parts": [patch, …] }`.
+ */
 export async function songSound(): Promise<SongSound> {
-	const patch = $state.snapshot(synth.patch) as Patch;
 	const files: SongSound['files'] = [];
-	for (const [i, slot] of patch.sampler.slots.entries()) {
-		const f = await slotFile(slot.src);
-		if (!f) continue; // shipped with the app, or gone
-		const name = `slot${i + 1}-${f.fileName.replace(/[^\w.-]+/g, '_')}`;
-		files.push({ name, bytes: new Uint8Array(f.bytes) });
-		slot.src = SOUND_PREFIX + name;
+	const patches: Patch[] = [];
+	for (const [p, track] of editor().score.tracks.entries()) {
+		const patch = $state.snapshot(soundFor(track.id).patch) as Patch;
+		for (const [i, slot] of patch.sampler.slots.entries()) {
+			const f = await slotFile(slot.src);
+			if (!f) continue; // shipped with the app, or gone
+			const name = `${soundFilePrefix(p)}slot${i + 1}-${f.fileName.replace(/[^\w.-]+/g, '_')}`;
+			files.push({ name, bytes: new Uint8Array(f.bytes) });
+			slot.src = SOUND_PREFIX + name;
+		}
+		patches.push(patch);
 	}
-	return { json: JSON.stringify(patch, null, '\t'), files };
+	const json = patches.length === 1 ? patches[0] : { parts: patches };
+	return { json: JSON.stringify(json, null, '\t'), files };
 }
 
-/** Loads a song's sound; a song without one (new, or saved before the Synth Engine) gets the default. */
+/**
+ * Loads a song's sound, one per instrument of the song now in the editor (set the editor first). An instrument
+ * without one (a new song, or a song saved before the Synth Engine) gets the default.
+ */
 export async function loadSongSound(json?: string, files: SongSound['files'] = []) {
-	let patch = defaultPatch();
+	let saved: unknown[] = [];
 	const missing: string[] = [];
 	if (json) {
 		try {
-			patch = migrate(JSON.parse(json));
+			const data = JSON.parse(json);
+			saved = Array.isArray(data?.parts) ? data.parts : [data];
 		} catch {
 			missing.push('synth.json could not be read');
 		}
 	}
-	for (const [i, slot] of patch.sampler.slots.entries()) {
-		if (slot.src?.startsWith('user:')) slot.src = null; // another song's slot: not ours
-		if (!slot.src?.startsWith(SOUND_PREFIX)) continue;
-		const name = slot.src.slice(SOUND_PREFIX.length);
-		const f = files.find((x) => x.name === name);
-		if (f) {
-			const bytes = exact(f.bytes);
-			slot.src = await storeUserFile(i, slot.name, name.replace(/^slot\d-/, ''), bytes);
-		} else {
-			missing.push(name);
-			slot.src = null;
+	for (const ps of sounds.values()) ps.engine.panic();
+	first.engine.panic();
+	sounds.clear();
+	currentId = '';
+	const tracks = editor().score.tracks;
+	const loaded: Promise<void>[] = [];
+	for (const [p, track] of tracks.entries()) {
+		let patch = defaultPatch();
+		try {
+			if (saved[p]) patch = migrate(saved[p] as Patch);
+		} catch {
+			missing.push(`the sound of ${track.name} could not be read`);
 		}
+		for (const [i, slot] of patch.sampler.slots.entries()) {
+			if (slot.src?.startsWith('user:')) slot.src = null; // another song's slot: not ours
+			if (!slot.src?.startsWith(SOUND_PREFIX)) continue;
+			const name = slot.src.slice(SOUND_PREFIX.length);
+			const f = files.find((x) => x.name === name);
+			if (f) {
+				const bytes = exact(f.bytes);
+				slot.src = await storeUserFile(`${track.id}-${i}`, slot.name, name.replace(/^(p\d+-)?slot\d-/, ''), bytes);
+			} else {
+				missing.push(name);
+				slot.src = null;
+			}
+		}
+		// The first instrument reuses the engine the page started with.
+		const engineFor = p === 0 ? first.engine : new Engine(structuredClone(patch));
+		const ps: PartSound = { patch, slots: newSlots(), engine: engineFor, loads: [0, 0, 0] };
+		sounds.set(track.id, ps);
 	}
-	engine.panic();
-	synth.patch = patch;
-	apply();
-	await Promise.all(patch.sampler.slots.map((_, i) => refreshSlot(i)));
+	selectSound(editor().track.id);
+	for (const ps of sounds.values()) {
+		apply(ps);
+		loaded.push(...ps.patch.sampler.slots.map((_, i) => refreshSlot(i, ps)));
+	}
+	await Promise.all(loaded);
 	return missing;
 }
 
-/** On startup: the default sound (no song is open yet). */
+/** On startup: the default sound for the song's one instrument (no song is open yet). */
 export function initSynth() {
 	localStorage.removeItem('sos.synth.v1'); // the sound used to be saved app-wide
-	apply();
-	synth.patch.sampler.slots.forEach((_, i) => void refreshSlot(i));
+	soundFor(editor().track.id);
+	apply(first);
+	first.patch.sampler.slots.forEach((_, i) => void refreshSlot(i, first));
 	void library.refresh();
 }

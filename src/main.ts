@@ -4,8 +4,9 @@ import '@fontsource/medievalsharp';
 import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/700.css';
 import '@fontsource-variable/roboto-mono';
-import './styles/global.css';
+// global.css is linked from index.html, so the loading screen is styled before this loads.
 import App from './App.svelte';
+import { bootDone } from './ui/boot';
 import { app as state, editor, sound } from './ui/state.svelte';
 import { synth, engine, playback } from './ui/synth/synth.svelte';
 
@@ -22,5 +23,7 @@ if (import.meta.env.DEV)
 	Object.assign(window, { sos: { app: state, editor, sound, synth, engine, playback } });
 
 const app = mount(App, { target: document.getElementById('app')! });
+// If the score never draws (an error is reported in the status bar), don't stay on the loading screen.
+setTimeout(bootDone, 20000);
 
 export default app;

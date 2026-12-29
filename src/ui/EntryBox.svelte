@@ -18,10 +18,10 @@
 
 	const title = { meter: 'Meter and grouping', tuplet: 'Tuplet', key: 'Key signature', bpm: 'Tempo' }[kind];
 	const hint = {
-		meter: `Now ${groupingToString(r.group)}/${r.time.den}. Type 23/16, 8+7+8/16 or 8+7+8. Enter: selected measures. Shift+Enter: until the next meter change.`,
-		tuplet: 'N or N:M — e.g. 3, 5, 7:8. Enter applies to the selection.',
-		key: `Now ${keyToString(r.key)} (${keyName(r.key)}). Type 2#, 3b, 0 or a major key like Bb.`,
-		bpm: 'BPM from the selected measure on.'
+		meter: `Now ${groupingToString(r.group)}/${r.time.den}.\nType 23/16, 8+7+8/16 or 8+7+8.\nEnter: selected measures.\nShift+Enter: until the next meter change, or end of song.`,
+		tuplet: 'N or N:M, e.g. 3, 5, 7:8.\nEnter: the selection.',
+		key: `Now ${keyToString(r.key)} (${keyName(r.key)}).\nType 2#, 3b, 0 or a major key like Bb.\nEnter: from the selected measure until the next key change.`,
+		bpm: 'Enter: from the selected measure until the next tempo change.'
 	}[kind];
 	const placeholder = { meter: `${timeToString(r.time)}`, tuplet: '3', key: keyToString(r.key), bpm: String(r.bpm) }[kind];
 
@@ -90,12 +90,16 @@
 	<div class="box scroll-paper" role="dialog" tabindex="-1" aria-label={title} onclick={(e) => e.stopPropagation()}>
 		<h3>{title}</h3>
 		<input bind:this={input} bind:value={text} {placeholder} onkeydown={onKey} class:invalid={!!error} spellcheck="false" />
-		<p class="mute">{hint}</p>
+		<p class="mute hint">{hint}</p>
 		{#if error}<p class="bad">{error}</p>{/if}
 		<div class="buttons">
 			<button onclick={close}>Cancel</button>
-			{#if kind === 'meter'}<button onclick={() => apply(true)}>Until next change</button>{/if}
-			<button class="on" onclick={() => apply(false)}>Apply</button>
+			{#if kind === 'meter'}
+				<button class="on" title="Selected measures (Enter)" onclick={() => apply(false)}>Apply here</button>
+				<button title="Until the next meter change, or end of song (Shift+Enter)" onclick={() => apply(true)}>Apply onwards</button>
+			{:else}
+				<button class="on" onclick={() => apply(false)}>Apply</button>
+			{/if}
 		</div>
 	</div>
 </div>
@@ -124,6 +128,10 @@
 	}
 	p {
 		margin: 0;
+	}
+	/* Hints put one idea per line. */
+	.hint {
+		white-space: pre-line;
 	}
 	.buttons {
 		display: flex;

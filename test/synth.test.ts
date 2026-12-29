@@ -20,7 +20,7 @@ import { fileNameFor } from '../src/ui/synth/library';
 import { parseTags, readPresetFile, writePresetFile } from '../src/ui/synth/presetFile';
 import { used } from '../src/ui/synth/recent';
 import { parseAiff, rootFromName, peaks } from '../src/audio/aiff';
-import { songNotes, eventsBetween, type SongEvent } from '../src/audio/song';
+import { songNotes, partNotes, eventsBetween, type SongEvent } from '../src/audio/song';
 
 describe('time knobs', () => {
 	it('runs 1 ms to 5 s on a log scale', () => {
@@ -137,18 +137,27 @@ describe('modulator', () => {
 });
 
 describe('effects', () => {
-	it('are off in every preset, in the order low shelf, three mids, high shelf', () => {
+	it('are off in every preset, in the order high-pass, low shelf, three mids, high shelf, low-pass', () => {
 		for (const make of Object.values(PRESETS)) {
 			const { pedal, saturator, eq } = make().fx;
 			expect([pedal.on, saturator.on, eq.on]).toEqual([false, false, false]);
 			expect(eq.bands.map((b) => b.type)).toEqual([
+				'highpass',
 				'lowshelf',
 				'peaking',
 				'peaking',
 				'peaking',
-				'highshelf'
+				'highshelf',
+				'lowpass'
 			]);
+			expect([eq.bands[0].on, eq.bands[6].on]).toEqual([false, false]);
 		}
+	});
+	it('EQs saved with five bands come back as the middle five', () => {
+		const five = [100, 300, 1000, 3500, 8000].map((freq, i) => ({ freq, gain: i + 1, q: 1 }));
+		const p = migrate({ fx: { eq: { on: true, bands: five } } });
+		expect(p.fx.eq.bands.map((b) => b.gain)).toEqual([0, 1, 2, 3, 4, 5, 0]);
+		expect(p.fx.eq.bands[1]).toMatchObject({ type: 'lowshelf', gain: 1 });
 	});
 	it('are filled in for songs saved before them, and kept for later ones', () => {
 		expect(migrate({ wave: { wave: 'square' } }).fx).toEqual(defaultFx());
@@ -156,13 +165,14 @@ describe('effects', () => {
 			fx: {
 				pedal: { on: true, type: 'fuzz' },
 				saturator: { color: { depth: -3 } },
-				eq: { on: true, bands: [{ gain: 4 }] }
+				eq: { on: true, bands: [{ on: true, freq: 80 }, { gain: 4 }] }
 			}
 		});
 		expect(p.fx.pedal).toMatchObject({ on: true, type: 'fuzz', mix: 1 });
 		expect(p.fx.saturator.color).toMatchObject({ on: false, depth: -3, freq: 1000 });
-		expect(p.fx.eq.bands).toHaveLength(5);
-		expect(p.fx.eq.bands[0]).toMatchObject({ type: 'lowshelf', gain: 4, freq: 100 });
+		expect(p.fx.eq.bands).toHaveLength(7);
+		expect(p.fx.eq.bands[0]).toMatchObject({ type: 'highpass', on: true, freq: 80 });
+		expect(p.fx.eq.bands[1]).toMatchObject({ type: 'lowshelf', gain: 4, freq: 100 });
 	});
 	it('curves are silent at rest and stay within bounds', () => {
 		const sat = [
@@ -194,6 +204,18 @@ describe('effects', () => {
 		expect(at('highshelf', 15000)).toBeCloseTo(9, 1);
 		expect(at('highshelf', 20)).toBeCloseTo(0, 1);
 		expect(at('peaking', 2000, 8)).toBeLessThan(at('peaking', 2000, 0.5)); // higher Q is narrower
+	});
+	it('the high- and low-pass cut where they should, 12 dB an octave, and change nothing while off', () => {
+		const cut = (type: 'highpass' | 'lowpass', f: number, on = true, q = Math.SQRT1_2) =>
+			bandDb({ type, freq: 1000, gain: 0, q, on }, f);
+		expect(cut('highpass', 1000)).toBeCloseTo(-3, 0);
+		expect(cut('highpass', 10000)).toBeCloseTo(0, 1);
+		expect(cut('highpass', 250)).toBeCloseTo(-24, 0);
+		expect(cut('lowpass', 1000)).toBeCloseTo(-3, 0);
+		expect(cut('lowpass', 100)).toBeCloseTo(0, 1);
+		expect(cut('lowpass', 4000)).toBeLessThan(-20);
+		expect(cut('lowpass', 1000, true, 4)).toBeGreaterThan(10); // resonance peaks at the cutoff
+		expect(cut('highpass', 250, false)).toBe(0);
 	});
 });
 
@@ -327,8 +349,8 @@ describe('score notes', () => {
 			960
 		);
 		expect(notes).toEqual([
-			{ on: 0, off: 500, key: 60, vel: 100 },
-			{ on: 1000, off: 2000, key: 62, vel: 100 }
+			{ on: 0, off: 500, key: 60, vel: 100, part: 0 },
+			{ on: 1000, off: 2000, key: 62, vel: 100, part: 0 }
 		]);
 	});
 	it('gives offs before ons at the same time, across windows', () => {
@@ -339,5 +361,9 @@ describe('score notes', () => {
 		expect(a.map((e) => e.kind)).toEqual(['on']);
 		expect(b.map((e) => `${e.kind}@${e.at}`)).toEqual(['off@500', 'on@500']);
 		expect(c.map((e) => `${e.kind}@${e.at}`)).toEqual(['off@1000']);
+	});
+	it('collects every part, each note marked with its part', () => {
+		const notes = partNotes([on(0, 60), off(960, 60), on(480, 40, 1), off(960, 40, 1), on(0, 84, 2), off(100, 84, 2)], 960, 2);
+		expect(notes.map((n) => `${n.part}:${n.key}@${n.on}`)).toEqual(['0:60@0', '1:40@250']);
 	});
 });

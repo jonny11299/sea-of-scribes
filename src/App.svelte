@@ -9,7 +9,9 @@
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
 	import SynthWindow from './ui/synth/SynthWindow.svelte';
-	import { initSynth } from './ui/synth/synth.svelte';
+	import { initSynth, selectSound } from './ui/synth/synth.svelte';
+	import InstrumentTabs from './ui/InstrumentTabs.svelte';
+	import { INSTRUMENT_COLORS } from './engine/model';
 	import RecordingPanel from './ui/panels/RecordingPanel.svelte';
 	import VelocityPanel from './ui/panels/VelocityPanel.svelte';
 	import TuningPanel from './ui/panels/TuningPanel.svelte';
@@ -34,6 +36,16 @@
 		if (app.tab === 'notate' || app.tab === 'tab') lastView = app.tab;
 	});
 	const anyPanel = $derived(!!app.render || app.panel !== null);
+
+	// The part being edited: its sound on the Synth Engine page, and its colour as the app's primary colour.
+	$effect(() => {
+		void app.rev;
+		const ed = editor();
+		const t = ed.track;
+		selectSound(t.id);
+		const c = (t.color ?? ed.part) % INSTRUMENT_COLORS;
+		document.documentElement.style.setProperty('--primary', `var(--inst-${c + 1})`);
+	});
 
 	onMount(() => {
 		saveSettings(); // applies theme and editor settings
@@ -98,7 +110,12 @@
 <div class="app">
 	<header>
 		<TopBar />
-		{#if scoreTab}<div inert={!!app.render || !!app.recording}><Palette /></div>{/if}
+		{#if scoreTab}
+			<div inert={!!app.render || !!app.recording}>
+				<Palette />
+				<div class="parts"><InstrumentTabs /></div>
+			</div>
+		{/if}
 	</header>
 	<main>
 		<!-- Stays mounted behind the other windows: alphaTab and its sound font load once. -->
@@ -152,6 +169,11 @@
 {#if app.help}<HelpBox />{/if}
 
 <style>
+	.parts {
+		padding: var(--space-3xs) var(--space-s-l);
+		background: var(--surface);
+		border-bottom: var(--hair) solid var(--border);
+	}
 	.app {
 		height: 100vh;
 		display: grid;

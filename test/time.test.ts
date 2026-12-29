@@ -7,7 +7,7 @@ import { applyTuplet, defaultM, parseTupletEntry, tupletUnit } from '../src/engi
 import { defaultGrouping, parseMeterEntry, rotateGrouping, resolveMeasures } from '../src/engine/meter';
 
 const f = (s: string) => parse(s);
-const track = (...measures: ReturnType<typeof measure>[]): Track => ({ name: 'G', tuning: 'standard', measures });
+const track = (...measures: ReturnType<typeof measure>[]): Track => ({ id: 't', name: 'G', tuning: 'standard', measures });
 
 describe('fractions', () => {
 	it('reduces and does exact arithmetic', () => {

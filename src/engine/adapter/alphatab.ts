@@ -38,6 +38,8 @@ export interface AdapterOptions {
 	title?: string;
 	/** MIDI program for the guitar track (0-based GM). */
 	program?: number;
+	/** The part drawn on screen; its layout and beats are what clicks and the cursor use. All parts play. */
+	part?: number;
 }
 
 export interface BeatRef {
@@ -48,6 +50,7 @@ export interface BeatRef {
 
 export interface AdapterResult {
 	score: alphaTab.model.Score;
+	/** Layout of the part drawn (`opts.part`). */
 	layout: TrackLayout;
 	/** alphaTab beat id → our event. */
 	beatToEvent: Map<number, BeatRef>;
@@ -71,12 +74,22 @@ function settingsFor(): alphaTab.Settings {
 	return new alphaTab.Settings();
 }
 
+/** MIDI channels in pairs (primary, secondary) per track, skipping channel 10 (index 9), which GM keeps for drums. */
+function channelPair(i: number): [number, number] {
+	const free = Array.from({ length: 16 }, (_, c) => c).filter((c) => c !== 9);
+	return [free[(2 * i) % free.length], free[(2 * i + 1) % free.length]];
+}
+
 export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult {
-	const track = score.tracks[0];
-	const tuning = trackTuning(score, track);
-	const open = openStrings(tuning);
-	const strings = open.length - 1;
-	const layout = layoutTrack(track, opts.groupSize ?? 8);
+	const part = Math.min(opts.part ?? 0, score.tracks.length - 1);
+	// Every track needs a bar per master bar. The editor keeps parts the same length; a preview (a take merged
+	// into one part) may not, so the others are evened out here, without changing the score.
+	const n = score.tracks[part].measures.length;
+	const tracks = score.tracks.map((t) =>
+		t.measures.length === n ? t : { ...t, measures: Array.from({ length: n }, (_, i) => t.measures[i] ?? measure()) }
+	);
+	const layouts = tracks.map((tr) => layoutTrack(tr, opts.groupSize ?? 8));
+	const layout = layouts[part];
 	const warnings: string[] = [];
 	const beatToEvent = new Map<number, BeatRef>();
 	const eventToBeats = new Map<string, alphaTab.model.Beat[]>();
@@ -84,7 +97,7 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 	const s = new m.Score();
 	s.title = opts.title ?? '';
 
-	// Master bars: meter, key, tempo, beaming from grouping.
+	// Master bars: meter, key, tempo, beaming from grouping (the same in every part).
 	layout.measures.forEach((ml) => {
 		const r = ml.resolved;
 		const mb = new m.MasterBar();
@@ -104,13 +117,36 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 		s.addMasterBar(mb);
 	});
 
-	// Guitar track.
+	const state = { warnedNested: false };
+	tracks.forEach((track, i) => addPart(s, score, track, i, layouts[i], opts, beatToEvent, eventToBeats, warnings, state));
+
+	if (opts.clickTrack) addClickTrack(s, layout, opts.accentGroups ?? true, score.tracks.length);
+
+	s.finish(settingsFor());
+	return { score: s, layout, beatToEvent, eventToBeats, warnings };
+}
+
+/** One part as an alphaTab track. */
+function addPart(
+	s: alphaTab.model.Score,
+	score: OurScore,
+	track: OurScore['tracks'][number],
+	index: number,
+	layout: TrackLayout,
+	opts: AdapterOptions,
+	beatToEvent: Map<number, BeatRef>,
+	eventToBeats: Map<string, alphaTab.model.Beat[]>,
+	warnings: string[],
+	state: { warnedNested: boolean }
+) {
+	const tuning = trackTuning(score, track);
+	const open = openStrings(tuning);
+	const strings = open.length - 1;
 	const t = new m.Track();
 	t.name = track.name;
 	t.shortName = track.name.slice(0, 3);
 	t.playbackInfo.program = opts.program ?? (tuning.kind === 'bass' ? 33 : 29);
-	t.playbackInfo.primaryChannel = 0;
-	t.playbackInfo.secondaryChannel = 1;
+	[t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel] = channelPair(index);
 	const staff = new m.Staff();
 	staff.showStandardNotation = opts.view !== 'tab';
 	staff.showTablature = opts.view !== 'notate';
@@ -123,8 +159,6 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 	const isBass = tuning.kind === 'bass';
 	let prevBeat: alphaTab.model.Beat | null = null;
 	let prevEvent: NoteEvent | null = null;
-	let warnedNested = false;
-
 	layout.measures.forEach((ml) => {
 		const bar = new m.Bar();
 		bar.clef = isBass ? m.Clef.F4 : m.Clef.G2;
@@ -153,11 +187,11 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 					n *= tp.n;
 					mm *= tp.m;
 				}
-				if (lb.tuplets.length > 1 && !warnedNested) {
+				if (lb.tuplets.length > 1 && !state.warnedNested) {
 					warnings.push(
 						`Nested tuplets are drawn and exported as one combined ratio (e.g. ${n}:${mm}); timing is kept.`
 					);
-					warnedNested = true;
+					state.warnedNested = true;
 				}
 				b.tupletNumerator = n;
 				b.tupletDenominator = mm;
@@ -199,16 +233,11 @@ export function toAlphaTab(score: OurScore, opts: AdapterOptions): AdapterResult
 			else if (lb.part === lb.parts - 1 || lb.parts <= 1) prevEvent = null;
 		}
 	});
-
-	if (opts.clickTrack) addClickTrack(s, layout, opts.accentGroups ?? true);
-
-	s.finish(settingsFor());
-	return { score: s, layout, beatToEvent, eventToBeats, warnings };
 }
 
 /** A one-beat score holding just these pitches, for sounding a note as it is placed or moved. */
-export function soundBeat(score: OurScore, pitches: Pitch[]): alphaTab.model.Beat {
-	const track = score.tracks[0];
+export function soundBeat(score: OurScore, pitches: Pitch[], part = 0): alphaTab.model.Beat {
+	const track = score.tracks[part] ?? score.tracks[0];
 	const one = measure([chord(frac(1, 4), pitches)], { time: { num: 4, den: 4 }, group: [1, 1, 1, 1], bpm: 120, key: 0 });
 	const r = toAlphaTab({ ...score, tracks: [{ ...track, measures: [one] }] }, { view: 'notate' });
 	return r.score.tracks[0].staves[0].bars[0].voices[0].beats[0];
@@ -220,13 +249,12 @@ function samePitch(prev: Pitch[], p: Pitch, open: number[]): boolean {
 }
 
 /** A woodblock track with the click: high on the bar, mid on group starts, low on pulses. */
-function addClickTrack(s: alphaTab.model.Score, layout: TrackLayout, accentGroups: boolean) {
+function addClickTrack(s: alphaTab.model.Score, layout: TrackLayout, accentGroups: boolean, index: number) {
 	const t = new m.Track();
 	t.name = 'Click';
 	t.shortName = 'Clk';
 	t.playbackInfo.program = 115; // Woodblock
-	t.playbackInfo.primaryChannel = 2;
-	t.playbackInfo.secondaryChannel = 3;
+	[t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel] = channelPair(index);
 	const staff = new m.Staff();
 	staff.showTablature = false;
 	staff.showStandardNotation = true;

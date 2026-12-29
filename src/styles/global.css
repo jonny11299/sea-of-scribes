@@ -103,6 +103,44 @@
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
 	--hair: 1px;
+
+	/*
+	 * Instrument colours, the same in every theme. Each instrument (part) has one; the part being edited sets
+	 * --primary (App.svelte). The first is the Light theme's cyan, the second neon pink, then bright colours
+	 * spread round the wheel so neighbours differ.
+	 */
+	--inst-1: #18d8fc;
+	--inst-2: #ff3ec8;
+	--inst-3: #9dff3a;
+	--inst-4: #ff8c1a;
+	--inst-5: #a66bff;
+	--inst-6: #ffe14a;
+	--inst-7: #3dffb0;
+	--inst-8: #ff4a5a;
+	--inst-9: #3d9bff;
+	--inst-10: #e83dff;
+	--inst-11: #d4ff3a;
+	--inst-12: #ff7a6b;
+	--inst-13: #1fe0c4;
+	--inst-14: #ffc23d;
+	--inst-15: #8c9cff;
+	--inst-16: #ff5c9a;
+	--inst-17: #4dff6e;
+	--inst-18: #ffa64d;
+	--inst-19: #6bd3ff;
+	--inst-20: #d97aff;
+	--inst-21: #f4ff6b;
+	--inst-22: #5cffe6;
+	--inst-23: #ff9a8c;
+	--inst-24: #4d6bff;
+	--inst-25: #ff3d7a;
+	--inst-26: #2ee05c;
+	--inst-27: #ffb000;
+	--inst-28: #c4a6ff;
+	--inst-29: #00e6e6;
+	--inst-30: #ff2bd6;
+	--inst-31: #ffcf8c;
+	--inst-32: #b0f2ff;
 }
 
 [data-theme='dark'] {
@@ -381,4 +419,17 @@ input[type='range'] {
 
 ::selection {
 	background: var(--selection);
+}
+
+/* Loading screen (index.html), in the window-tab font, until the score first draws. */
+#boot {
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	display: grid;
+	place-items: center;
+	background: var(--bg);
+	color: var(--heading);
+	font-size: calc(var(--step-2) * var(--font-scale));
+	pointer-events: none;
 }

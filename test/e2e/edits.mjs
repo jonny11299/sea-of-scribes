@@ -51,6 +51,22 @@ const lay = await page.evaluate(() => {
 	return { dur: `${cur.dur.n}/${cur.dur.d}` };
 });
 assert.equal(lay.dur, '1/2', 'cursor is on the half note');
+// Bar 2 is full of notes: a longer value may not write over them.
+const bars = () => page.evaluate(() => window.sos.editor().track.measures.map((m) => m.events.map((e) => `${e.kind[0]}${e.dur.n}/${e.dur.d}`).join(' ')));
+const before = await bars();
+await press('Shift+ArrowRight');
+assert.deepEqual(await bars(), before, 'refused: it would write over the next measure');
+assert.match(await page.evaluate(() => window.sos.editor().message), /next measure/);
+// With rests at the start of bar 2, it ties into them.
+await page.evaluate(() => {
+	const ed = window.sos.editor();
+	const [b1, , b3] = ed.track.measures[1].events;
+	const g = ed.track.measures[0].events[3].id;
+	ed.select(b1.id);
+	ed.select(b3.id, true);
+	ed.toRest();
+	ed.select(g);
+});
 await press('Shift+ArrowRight');
 const after = await page.evaluate(() => {
 	const ed = window.sos.editor();

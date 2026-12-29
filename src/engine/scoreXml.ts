@@ -1,6 +1,6 @@
 import { parse as parseFrac, toString as fracStr } from './fraction';
 import type { Measure, NoteEvent, Pitch, Score, ScoreEvent, TempoChange, Tech, Track } from './model';
-import { newId } from './model';
+import { newId, INSTRUMENT_COLORS } from './model';
 import { parseGroup, parseTime, groupingToString, timeToString } from './meter';
 import { parseKey, keyToString } from './pitch';
 import { findPreset, type TuningDef } from './tunings';
@@ -42,11 +42,15 @@ function readTuning(n: XmlNode): TuningDef {
 }
 
 function readTrack(n: XmlNode): Track {
-	return {
+	const color = n.attrs.color !== undefined ? Number(n.attrs.color) : NaN;
+	const t: Track = {
+		id: newId('t'),
 		name: n.attrs.name ?? 'Guitar',
 		tuning: n.attrs.tuning ?? 'standard',
 		measures: n.children.filter((c) => c.name === 'measure').map(readMeasure)
 	};
+	if (Number.isInteger(color) && color >= 0 && color < INSTRUMENT_COLORS) t.color = color;
+	return t;
 }
 
 function readMeasure(n: XmlNode): Measure {
@@ -151,7 +155,7 @@ export function writeScore(score: Score): string {
 				strings: t.strings.join(' ')
 			})
 		),
-		...score.tracks.map((t) => el('track', { name: t.name, tuning: t.tuning }, t.measures.map(writeMeasure)))
+		...score.tracks.map((t) => el('track', { name: t.name, tuning: t.tuning, color: t.color }, t.measures.map(writeMeasure)))
 	]);
 	return `${writeXml(root)}\n`;
 }

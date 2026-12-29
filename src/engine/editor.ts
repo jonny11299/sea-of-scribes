@@ -16,7 +16,7 @@ import { layoutTrack, spaceLeft, realLength, type TrackLayout } from './layout';
 import { type ResolvedMeasure, parseMeterEntry, resolveMeasures, rotateGrouping } from './meter';
 import { type Letter, letterToMidi, scaleStep, parseKey, halfStepSpelling } from './pitch';
 import { applyTuplet, parseTupletEntry } from './tuplets';
-import { locate, leaves, siblingRange, type Leaf } from './tree';
+import { locate, leaves, leavesOf, siblingRange, type Leaf, type Location } from './tree';
 import { type Item, item, flatten, growInto, pack } from './reflow';
 import { fingerChord, runFinger, pitchOf, refingerPitch, MAX_FRET, transposeShapes, transposePitches, retargetPitches } from './fingering';
 import { openStrings, type TuningDef } from './tunings';
@@ -42,6 +42,7 @@ interface Snapshot {
 	cursor: Cursor;
 	anchor: string | null;
 	string: number;
+	part: number;
 }
 
 /**
@@ -99,8 +100,12 @@ export class Editor {
 	private listeners = new Set<() => void>();
 	private cachedLayout: { rev: number; layout: TrackLayout } | null = null;
 
+	/** The part (track) being edited. */
+	part = 0;
+
 	constructor(score: Score) {
 		this.score = score;
+		this.syncParts(null);
 		const first = leaves(this.track)[0];
 		this.cursor = first ? { measure: first.measureIndex, id: first.event.id } : { measure: 0, id: null };
 	}
@@ -108,7 +113,7 @@ export class Editor {
 	// ───────────── state access ─────────────
 
 	get track(): Track {
-		return this.score.tracks[0];
+		return this.score.tracks[this.part] ?? this.score.tracks[0];
 	}
 
 	get tuning(): TuningDef {
@@ -170,6 +175,103 @@ export class Editor {
 		return e && e.kind !== 'tuplet' ? e : null;
 	}
 
+	// ───────────── parts (instruments) ─────────────
+
+	/**
+	 * Keeps every part's measures in step with the part being edited. `ids` are that part's measure ids before
+	 * the edit: the other parts keep their measure for each id still there, drop the ones removed, and get an
+	 * empty measure where one was added. Null when the part being edited changed (or on opening): the parts are
+	 * only padded to the same length. Then meter, grouping, key and tempo are copied from the edited part.
+	 */
+	private syncParts(ids: string[] | null) {
+		const main = this.track;
+		if (!ids) {
+			const count = Math.max(...this.score.tracks.map((t) => t.measures.length));
+			for (const t of this.score.tracks) while (t.measures.length < count) t.measures.push(newMeasure());
+		}
+		for (const t of this.score.tracks) {
+			if (t === main) continue;
+			if (ids) {
+				const old = t.measures;
+				t.measures = main.measures.map((m) => {
+					const j = ids.indexOf(m.id);
+					return j >= 0 && old[j] ? old[j] : newMeasure();
+				});
+			}
+			t.measures.forEach((m, i) => {
+				const src = main.measures[i];
+				for (const k of ['time', 'group', 'bpm', 'key', 'tempos'] as const) {
+					if (src[k] === undefined) delete m[k];
+					else (m as unknown as Record<string, unknown>)[k] = structuredClone(src[k]);
+				}
+			});
+		}
+	}
+
+	/** Switches the part being edited. The cursor stays in the same measure. Not an edit (not undoable). */
+	setPart(i: number) {
+		if (i === this.part || !this.score.tracks[i]) return;
+		this.move(() => {
+			const measure = Math.min(this.cursor.measure, this.score.tracks[i].measures.length - 1);
+			this.part = i;
+			const first = leaves(this.track).find((l) => l.measureIndex === measure);
+			this.cursor = { measure, id: first?.event.id ?? null };
+			this.anchor = null;
+			this.string = 1;
+		});
+	}
+
+	/** Adds a part after the others, with the tuning of the one being edited, and switches to it. */
+	addPart(color: number, name?: string) {
+		return this.edit(() => {
+			const n = this.score.tracks.length + 1;
+			const t: Track = {
+				id: newId('t'),
+				name: name ?? `Instrument ${n}`,
+				tuning: this.track.tuning,
+				color,
+				measures: this.track.measures.map(() => newMeasure())
+			};
+			this.score.tracks.push(t);
+			this.part = this.score.tracks.length - 1;
+			this.cursor = { measure: Math.min(this.cursor.measure, t.measures.length - 1), id: null };
+			this.anchor = null;
+		});
+	}
+
+	/** Removes a part and its notes. The last one can't go. */
+	removePart(i: number) {
+		if (this.score.tracks.length < 2) {
+			this.fail('A song needs at least one instrument');
+			return false;
+		}
+		return this.edit(() => {
+			const measure = this.cursor.measure;
+			// The meter, key and tempo live on every part; the one left first keeps them.
+			this.score.tracks.splice(i, 1);
+			// The part after it takes its place (or the one before, if it was last).
+			if (this.part > i) this.part--;
+			this.part = Math.min(this.part, this.score.tracks.length - 1);
+			const first = leaves(this.track).find((l) => l.measureIndex === measure);
+			this.cursor = { measure: Math.min(measure, this.track.measures.length - 1), id: first?.event.id ?? null };
+			this.anchor = null;
+			this.score.tunings = this.score.tunings.filter((t) => this.score.tracks.some((tr) => tr.tuning === t.id));
+		});
+	}
+
+	renamePart(i: number, name: string) {
+		const t = this.score.tracks[i];
+		const clean = name.trim();
+		if (!t || !clean || clean === t.name) return;
+		this.edit(() => (t.name = clean));
+	}
+
+	setPartColor(i: number, color: number) {
+		const t = this.score.tracks[i];
+		if (!t || t.color === color) return;
+		this.edit(() => (t.color = color));
+	}
+
 	// ───────────── undo machinery ─────────────
 
 	private snapshot(): Snapshot {
@@ -177,7 +279,8 @@ export class Editor {
 			score: structuredClone(this.score),
 			cursor: { ...this.cursor },
 			anchor: this.anchor,
-			string: this.string
+			string: this.string,
+			part: this.part
 		};
 	}
 
@@ -186,14 +289,18 @@ export class Editor {
 		this.cursor = s.cursor;
 		this.anchor = s.anchor;
 		this.string = s.string;
+		this.part = Math.min(s.part, this.score.tracks.length - 1);
 	}
 
 	/** Runs an edit atomically: undoable, rolled back on error. Returns false on error. */
 	edit(fn: () => void): boolean {
 		const before = this.snapshot();
 		this.message = null;
+		const track = this.track;
+		const ids = track.measures.map((m) => m.id);
 		try {
 			fn();
+			this.syncParts(this.track === track ? ids : null);
 		} catch (err) {
 			this.restore(before);
 			this.message = err instanceof Error ? err.message : String(err);
@@ -600,6 +707,74 @@ export class Editor {
 		}) && this.soundNote();
 	}
 
+	/**
+	 * Click on a rest: a note goes there, at the clicked pitch (Notate) or on the cursor string (Tab, open
+	 * string, so the next digit sets the fret). The cursor stays on it.
+	 */
+	placeOnRest(id: string, view: View, midi?: number) {
+		const r = locate(this.track, id);
+		if (!r || r.event.kind !== 'rest') return;
+		const dur = r.event.dur;
+		this.edit(() => {
+			this.anchor = null;
+			this.cursor = { measure: r.measureIndex, id };
+			if (view === 'tab') this.writePitches([{ str: this.string, fret: 0 }]);
+			else {
+				const f = midi !== undefined ? this.fingerAt(midi, id) : [this.defaultPitch()];
+				if (!f) throw new Error('That pitch is out of range for this tuning');
+				this.writePitches(f);
+			}
+			this.entryDur = dur;
+		}) && this.soundNote();
+	}
+
+	/**
+	 * Chords in Notate: adds `midi` to the note at the cursor (or `id`), or takes it out if it is there already
+	 * (a chord keeps at least one note). A rest becomes a note. The notes already there keep their strings when
+	 * they can; the chord is fingered again if the new note needs one of them.
+	 */
+	toggleChordPitch(midi: number, id: string | null = this.cursor.id) {
+		const loc = id ? locate(this.track, id) : null;
+		if (!loc || loc.event.kind === 'tuplet') return;
+		if (loc.event.kind === 'rest') return this.placeOnRest(loc.event.id, 'notate', midi);
+		const note = loc.event;
+		const t = this.tuning;
+		const midis = note.pitches.map((p) => pitchOf(t, p));
+		let added = false;
+		this.edit(() => {
+			this.anchor = null;
+			this.cursor = { measure: loc.measureIndex, id: note.id };
+			const at = midis.indexOf(midi);
+			if (at >= 0) {
+				if (midis.length === 1) throw new Error('A chord keeps at least one note: R makes it a rest');
+				note.pitches = note.pitches.filter((_, i) => i !== at);
+				return;
+			}
+			const frets = note.pitches.map((p) => p.fret);
+			const near = frets.reduce((a, b) => a + b, 0) / frets.length;
+			const f = fingerChord([...midis, midi], t, note.pitches.map((p) => p.str), this.settings.maxFret, near);
+			if (!f) throw new Error('No string is free for that note in this chord');
+			// Keep each old note's spelling and marks on whichever string it ended up.
+			note.pitches = f
+				.map((p, i) => (i < midis.length ? { ...note.pitches[i], str: p.str, fret: p.fret } : p))
+				.sort((a, b) => a.str - b.str);
+			added = true;
+		}) && added && this.sound(note.pitches);
+	}
+
+	/** Alt+2…9 (Shift: below): adds the note that diatonic interval above the chord's top note (below its lowest). */
+	addInterval(interval: number, dir: 1 | -1 = 1) {
+		const cur = this.cursorEvent();
+		if (cur?.kind !== 'note' || interval < 2) return;
+		const t = this.tuning;
+		const midis = cur.pitches.map((p) => pitchOf(t, p));
+		let m = dir > 0 ? Math.max(...midis) : Math.min(...midis);
+		const key = this.resolved()[this.cursor.measure]?.key ?? 0;
+		for (let i = 1; i < interval; i++) m = scaleStep(m, dir, key);
+		if (midis.includes(m)) return this.fail('That note is in the chord already');
+		this.toggleChordPitch(m);
+	}
+
 	private defaultPitch(): Pitch {
 		const t = this.tuning;
 		const f = fingerChord([t.kind === 'bass' ? 40 : 57], t)!;
@@ -673,6 +848,40 @@ export class Editor {
 		}) && this.soundNote(notes.find((n) => n.id === this.cursor.id) ?? notes[notes.length - 1]);
 	}
 
+	/**
+	 * Alt+Up/Down: moves the note to the string above (-1) or below (+1) at the same pitch; the fret changes to
+	 * match. Tab: the note on the cursor string (or a single note), and the cursor string follows it. Notate: every
+	 * note of the selected chords. Refused when the fret would be out of range or the string is taken.
+	 */
+	shiftString(dir: -1 | 1) {
+		const notes = this.selectedNotes();
+		if (!notes.length) return;
+		const open = openStrings(this.tuning);
+		const strings = open.length - 1;
+		let follow: number | null = null;
+		this.edit(() => {
+			for (const n of notes) {
+				const onCursor = n.pitches.find((x) => x.str === this.string);
+				const moving = onCursor ? [onCursor] : n.pitches.length === 1 ? n.pitches : n.pitches.slice();
+				// Move the far side first, so a chord on neighbouring strings doesn't run into itself.
+				moving.sort((a, b) => (a.str - b.str) * -dir);
+				for (const p of moving) {
+					const str = p.str + dir;
+					if (str < 1 || str > strings) throw new Error(`There is no string ${dir > 0 ? 'below' : 'above'} that one`);
+					if (n.pitches.some((x) => x !== p && x.str === str)) throw new Error(`String ${str} already has a note in this chord`);
+					const fret = open[p.str] + p.fret - open[str];
+					if (fret < 0 || fret > this.settings.maxFret) throw new Error(`That would be fret ${fret} on string ${str}, out of range`);
+					p.str = str;
+					p.fret = fret;
+					delete p.tech;
+				}
+				n.pitches.sort((a, b) => a.str - b.str);
+				if (onCursor) follow = onCursor.str;
+			}
+			if (follow !== null) this.string = follow;
+		});
+	}
+
 	// ───────────── durations and marks ─────────────
 
 	private mapSelected(fn: (e: Leaf) => void) {
@@ -696,41 +905,112 @@ export class Editor {
 	}
 
 	/**
-	 * Changes the value of the selected notes. A single note that grows writes over what follows it,
-	 * as MuseScore does; past the barline it carries on as tied notes in the next measure.
+	 * Changes the value of the selected notes and rests in place: nothing after them moves.
+	 * Shorter: the time it frees becomes rests right after it (none after the last note of the song, which is
+	 * still being written). Longer: it writes over rests and notes in its own measure, but past the barline
+	 * only over rests; at the end of the song it carries on as tied notes. A range changes as one block.
+	 * Inside a tuplet the same happens within the tuplet, which keeps its length.
 	 */
 	private resizeSelected(f: (d: Fraction) => Fraction) {
 		const sel = this.selectedLeaves();
-		if (sel.length === 1) {
-			const e = sel[0];
-			const dur = f(e.dur);
-			if (!gt(dur, e.dur)) this.mapSelected((x) => (x.dur = dur));
-			else
-				this.edit(() => {
-					this.growOver(e.id, dur);
-					this.ensureRoomForSpill();
-				});
-		} else this.mapSelected((e) => (e.dur = f(e.dur)));
+		if (!sel.length) return;
+		// Runs of neighbours in one container, last first, so earlier runs are found where they were.
+		const runs: string[][] = [];
+		let prev: Location | null = null;
+		for (const e of sel) {
+			const loc = locate(this.track, e.id)!;
+			const next =
+				!!prev &&
+				((prev.container === loc.container && prev.index === loc.index - 1) ||
+					// Top level, across a barline.
+					(!prev.parents.length &&
+						!loc.parents.length &&
+						loc.measureIndex === prev.measureIndex + 1 &&
+						loc.index === 0 &&
+						prev.index === prev.container.length - 1));
+			if (next) runs[runs.length - 1].push(e.id);
+			else runs.push([e.id]);
+			prev = loc;
+		}
+		this.edit(() => {
+			for (const run of runs.reverse()) this.resizeRun(run, f);
+			this.ensureRoomForSpill();
+		});
 		const cur = this.cursorEvent();
 		if (cur) this.entryDur = cur.dur;
 	}
 
-	/** Lengthens an event and removes (or trims to rests) whatever it now covers. */
-	private growOver(id: string, dur: Fraction) {
-		const loc = locate(this.track, id);
-		if (!loc || loc.event.kind === 'tuplet') return;
-		const e = loc.event;
-		if (loc.parents.length) {
-			// Inside a tuplet the tuplet's length would change; keep the plain behaviour.
-			e.dur = dur;
+	/** One run of neighbouring leaves (see resizeSelected). */
+	private resizeRun(ids: string[], f: (d: Fraction) => Fraction) {
+		const first = locate(this.track, ids[0])!;
+		const run = ids.map((id) => locate(this.track, id)!.event as Leaf);
+		const last = run[run.length - 1];
+		const dropTieIfAlone = (next: ScoreEvent | undefined) => {
+			if (last.kind === 'note' && last.tie && next?.kind !== 'note') delete last.tie;
+		};
+
+		if (first.parents.length) {
+			// Inside a tuplet: written values, within the tuplet.
+			const c = first.container;
+			const old = sum(run.map((e) => e.dur));
+			for (const e of run) e.dur = f(e.dur);
+			const delta = sub(sum(run.map((e) => e.dur)), old);
+			const after = first.index + run.length;
+			if (lt(delta, ZERO)) c.splice(after, 0, ...restsFor(sub(ZERO, delta)));
+			else if (gt(delta, ZERO) && gt(writeOver(c, after, delta), ZERO)) throw new Error('No room for that inside the tuplet');
+			dropTieIfAlone(c[after]);
 			return;
 		}
-		this.reflow(loc.measureIndex, (items) => {
-			const a = items.findIndex((it) => it.e === e);
-			const old = items[a].len;
-			e.dur = dur;
-			items[a] = item(e);
-			return growInto(items, a + 1, sub(items[a].len, old));
+
+		const layout = layoutTrack(this.track, this.settings.groupSize);
+		const resolved = resolveMeasures(this.track, this.settings.groupSize);
+		const endMeasure = locate(this.track, last.id)!.measureIndex;
+		const barline = add(layout.measureStarts[endMeasure], resolved[endMeasure].capacity);
+		this.reflow(first.measureIndex, (items) => {
+			const a = items.findIndex((it) => it.e === run[0]);
+			const b = items.findIndex((it) => it.e === last);
+			const runEnd = add(items[b].orig!.start, items[b].len);
+			const old = sum(items.slice(a, b + 1).map((it) => it.len));
+			const inRun = new Set<ScoreEvent>(run);
+			for (let k = a; k <= b; k++) {
+				// Between measures there may be rests for a short measure's gap; they stay as they are.
+				if (!inRun.has(items[k].e)) continue;
+				const e = items[k].e as Leaf;
+				e.dur = f(e.dur);
+				items[k] = item(e);
+			}
+			const delta = sub(sum(items.slice(a, b + 1).map((it) => it.len)), old);
+			let i = b + 1;
+			if (lt(delta, ZERO)) {
+				// The end of the song is still being written: no rests after its last note.
+				if (i < items.length) {
+					const rests = restsFor(sub(ZERO, delta)).map(item);
+					items.splice(i, 0, ...rests);
+					i += rests.length;
+				}
+			} else if (gt(delta, ZERO)) {
+				let left = delta;
+				let pos = runEnd;
+				while (gt(left, ZERO) && i < items.length) {
+					const it = items[i];
+					if (gte(pos, barline) && it.e.kind !== 'rest')
+						throw new Error('No room: that would write over the next measure');
+					if (lte(it.len, left)) {
+						items.splice(i, 1);
+						left = sub(left, it.len);
+						pos = add(pos, it.len);
+						continue;
+					}
+					if (it.e.kind === 'tuplet') throw new Error('No room: that would cut into a tuplet');
+					const rem = restsFor(sub(it.len, left)).map(item);
+					items.splice(i, 1, ...rem);
+					i += rem.length;
+					left = ZERO;
+				}
+				// Anything left over runs past the end of the song, as tied notes.
+			}
+			dropTieIfAlone(items[b + 1]?.e);
+			return i;
 		});
 	}
 
@@ -1040,10 +1320,34 @@ export class Editor {
 
 	/** Adds an empty measure after the selection. */
 	insertMeasure() {
+		this.insertMeasureAt(this.selectedMeasures()[1] + 1);
+	}
+
+	/**
+	 * Adds an empty measure at `index` (the + on a barline). It takes the meter, key and tempo in force there;
+	 * a change that started at the measure now after it still starts there.
+	 */
+	insertMeasureAt(index: number) {
 		this.edit(() => {
-			const [, b] = this.selectedMeasures();
-			this.track.measures.splice(b + 1, 0, newMeasure());
-			this.cursor = { measure: b + 1, id: null };
+			const i = Math.max(0, Math.min(index, this.track.measures.length));
+			const m = newMeasure();
+			if (i === 0) {
+				// The first measure holds the song's opening meter, key and tempo; move them to the new first one.
+				const old = this.track.measures[0];
+				const r = this.resolved()[0];
+				m.time = { ...r.time };
+				m.group = r.group.slice();
+				m.key = r.key;
+				m.bpm = r.bpm;
+				if (old) {
+					delete old.time;
+					delete old.group;
+					delete old.key;
+					delete old.bpm;
+				}
+			}
+			this.track.measures.splice(i, 0, m);
+			this.cursor = { measure: i, id: null };
 			this.anchor = null;
 		});
 	}
@@ -1075,27 +1379,96 @@ export class Editor {
 
 	// ───────────── clipboard ─────────────
 
+	/**
+	 * Copies the selection. Inside one tuplet: those notes. Otherwise whole top-level events, so a tuplet that is
+	 * partly selected comes whole, and a selection across barlines keeps its tuplets.
+	 */
 	copy() {
 		const ids = this.selectedIds();
 		if (!ids.length) return;
 		const r = siblingRange(this.track, ids);
-		this.clipboard = r
-			? r.container.slice(r.start, r.end + 1).map((e) => structuredClone(e))
-			: this.selectedLeaves().map((e) => structuredClone(e));
+		this.clipboard = (r?.parents.length ? r.container.slice(r.start, r.end + 1) : this.topLevelSpan(ids)).map((e) => structuredClone(e));
 		this.message = `Copied ${this.clipboard.length} ${this.clipboard.length === 1 ? 'item' : 'items'}`;
 		this.emit();
 	}
 
-	/** Pastes before the cursor note, or at the append position. */
+	/** The top-level events holding these leaves, in order. */
+	private topLevelSpan(ids: string[]): ScoreEvent[] {
+		const out: ScoreEvent[] = [];
+		for (const id of ids) {
+			const loc = locate(this.track, id);
+			if (!loc) continue;
+			const top = loc.parents[0] ?? loc.event;
+			if (!out.includes(top)) out.push(top);
+		}
+		return out;
+	}
+
+	/**
+	 * Pastes over the selection, in place, as other notation programs do: the clipboard starts where the
+	 * selection starts and nothing after moves. Shorter than the selection, the rest of it becomes rests; longer,
+	 * it writes over what follows, across barlines. A tuplet partly selected is pasted over whole. The cursor
+	 * then goes just past the pasted music, so pasting again repeats it. At the append position it is added there.
+	 */
 	paste() {
 		if (!this.clipboard.length) return;
+		const ids = this.selectedIds();
+		const r = ids.length ? siblingRange(this.track, ids) : null;
+		if (r?.parents.length) {
+			this.fail('Select whole tuplets, or notes outside them, to paste over');
+			return;
+		}
 		this.edit(() => {
-			const items = this.clipboard.map((e) => cloneWithNewIds(e));
-			if (this.cursor.id) {
-				const loc = locate(this.track, this.cursor.id)!;
-				loc.container.splice(loc.index, 0, ...items);
-			} else for (const e of items) this.append(e);
+			const clip = this.clipboard.map((e) => cloneWithNewIds(e));
+			if (!ids.length) {
+				for (const e of clip) this.append(e);
+				this.ensureRoomForSpill();
+				return;
+			}
+			const span = this.topLevelSpan(ids);
+			const m0 = locate(this.track, span[0].id)!.measureIndex;
+			const after: { e?: ScoreEvent } = {};
+			this.reflow(m0, (items) => {
+				const a = items.findIndex((it) => it.e === span[0]);
+				const b = items.findIndex((it) => it.e === span[span.length - 1]);
+				const was = sum(items.slice(a, b + 1).map((it) => it.len));
+				const pasted = clip.map(item);
+				const now = sum(pasted.map((it) => it.len));
+				items.splice(a, b - a + 1, ...pasted);
+				let i = a + pasted.length;
+				if (lt(now, was)) {
+					const rests = restsFor(sub(was, now)).map(item);
+					items.splice(i, 0, ...rests);
+				} else if (gt(now, was)) {
+					let left = sub(now, was);
+					while (gt(left, ZERO) && i < items.length) {
+						const it = items[i];
+						if (lte(it.len, left)) {
+							items.splice(i, 1);
+							left = sub(left, it.len);
+							continue;
+						}
+						if (it.e.kind === 'tuplet') throw new Error('That would paste into part of a tuplet');
+						const rem = restsFor(sub(it.len, left)).map(item);
+						items.splice(i, 1, ...rem);
+						i += rem.length;
+						left = ZERO;
+					}
+				}
+				after.e = items[a + pasted.length]?.e;
+				return i;
+			});
 			this.ensureRoomForSpill();
+			const nextLeaf = after.e && leavesOf(after.e)[0];
+			const at = nextLeaf && locate(this.track, nextLeaf.id);
+			this.anchor = null;
+			if (at) this.cursor = { measure: at.measureIndex, id: nextLeaf.id };
+			else {
+				// The paste reached the end of the song: the append position after it.
+				let mi = this.track.measures.length - 1;
+				while (mi > 0 && !this.track.measures[mi].events.length) mi--;
+				this.cursor = { measure: mi, id: null };
+			}
 		});
 	}
 

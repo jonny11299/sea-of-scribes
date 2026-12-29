@@ -17,8 +17,12 @@
 		if (cur?.kind === 'rest') what = `${valueName(cur.dur)} rest`;
 		if (cur?.kind === 'note')
 			what = `${valueName(cur.dur)} ${cur.pitches.map((p) => `${spellingToString(spell(pitchOf(ed.tuning, p), key, p.spell))} (${p.str}/${p.fret})`).join(' ')}${cur.take ? ' · from take' : ''}`;
-		// The last measure is still being written, so it isn't reported as unfilled.
-		const fills = fillReport(ed.layout()).filter((f) => !(f.index === ed.track.measures.length - 1 && f.fill === 'underfull'));
+		// The last measure is still being written, so it isn't reported as unfilled; nor is an empty one (a
+		// whole-measure rest: an instrument not playing there).
+		const lay = ed.layout();
+		const fills = fillReport(lay).filter(
+			(f) => !(f.index === ed.track.measures.length - 1 && f.fill === 'underfull') && lay.measures[f.index].beats.length > 0
+		);
 		return {
 			where: `m${m + 1}`,
 			what,

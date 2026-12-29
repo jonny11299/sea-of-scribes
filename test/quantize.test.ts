@@ -89,7 +89,7 @@ describe('render', () => {
 		expect(r.measures).toHaveLength(2);
 		expect(shape(r.measures[0])).toEqual(['r3/4', 'n1/2']);
 		expect(shape(r.measures[1])).toEqual(['r3/4']); // after the 1/4 carried over the barline
-		const l = layoutTrack({ name: '', tuning: 'standard', measures: r.measures.map((events, i) => ({ id: `m${i}`, events })) });
+		const l = layoutTrack({ id: 't', name: '', tuning: 'standard', measures: r.measures.map((events, i) => ({ id: `m${i}`, events })) });
 		expect(l.measures.map((m) => m.fill)).toEqual(['full', 'full']);
 	});
 
@@ -102,7 +102,7 @@ describe('render', () => {
 		const notes = Array.from({ length: 23 }, (_, i) => mk(i * 0.25, 0.2));
 		const meters = [{ time: { num: 23, den: 16 }, group: [8, 8, 7] }];
 		const r = renderTake(take(notes), meters, opts());
-		const l = layoutTrack({ name: '', tuning: 'standard', measures: r.measures.map((events, i) => ({ id: `m${i}`, events, time: meters[0].time })) });
+		const l = layoutTrack({ id: 't', name: '', tuning: 'standard', measures: r.measures.map((events, i) => ({ id: `m${i}`, events, time: meters[0].time })) });
 		expect(l.measures[0].fill).toBe('full');
 		expect(l.measures[0].beats).toHaveLength(23);
 	});

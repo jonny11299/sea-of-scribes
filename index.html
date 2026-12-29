@@ -4,8 +4,32 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Sea of Scribes</title>
+		<!-- Linked here rather than imported by the script, so the loading screen is styled before the app's code loads. -->
+		<link rel="stylesheet" href="/src/styles/global.css" />
+		<script>
+			// The saved theme before the first paint, so the loading screen is in the right colours.
+			try {
+				const t = JSON.parse(localStorage.getItem('sos.settings.v1') || '{}').theme;
+				if (t) document.documentElement.dataset.theme = t;
+			} catch {}
+		</script>
 	</head>
 	<body>
+		<!-- Loading screen until the score first draws (src/ui/boot.ts takes it away). -->
+		<div id="boot" class="styled" role="status"><p>Loading<span>.</span><span>.</span><span>.</span></p></div>
+		<script>
+			// Loading. → Loading.. → Loading... in steps (not a CSS animation, which Settings › Animations turns off).
+			{
+				const dots = document.querySelectorAll('#boot p span');
+				let n = 1;
+				const show = () => dots.forEach((d, i) => (d.style.visibility = i < n ? 'visible' : 'hidden'));
+				show();
+				window.sosBoot = setInterval(() => {
+					n = (n % 3) + 1;
+					show();
+				}, 400);
+			}
+		</script>
 		<div id="app"></div>
 		<script type="module" src="/src/main.ts"></script>
 	</body>

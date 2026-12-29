@@ -147,6 +147,36 @@ try {
 		await press('Space');
 		assert.equal((await state()).playing, false);
 	});
+	await check('chords: Alt+3 adds a third above; Mod+click adds the clicked pitch, again takes it out', async () => {
+		const chord = () => page.evaluate(() => { const ed = window.sos.editor(); const o = [64, 59, 55, 50, 45, 40]; return ed.cursorEvent().pitches.map((q) => o[q.str - 1] + q.fret).sort((a, b) => a - b); });
+		await page.evaluate(() => { const ed = window.sos.editor(); ed.entryDur = { n: 1, d: 2 }; ed.letter('C'); ed.left(); });
+		await settle();
+		const [root] = await chord();
+		await press('Alt+Digit3');
+		assert.deepEqual(await chord(), [root, root + 4]);
+		// The top line of the staff is F (written; sounding an octave lower).
+		// The staff lines (thin, wide rects) inside the cursor's box: the top one.
+		const { c, staffTop } = await page.evaluate(() => {
+			const r = document.querySelector('.cursor').getBoundingClientRect();
+			const ys = [...document.querySelectorAll('div.at.alphaTab svg rect')]
+				.map((l) => l.getBoundingClientRect())
+				.filter((l) => l.width > 40 && l.height < 3 && l.y >= r.y && l.y <= r.y + r.height && l.x <= r.x && l.x + l.width >= r.x)
+				.map((l) => l.y);
+			return { c: { x: r.x + r.width / 2 }, staffTop: Math.min(...ys) };
+		});
+		await page.keyboard.down(mod);
+		await page.mouse.click(c.x, staffTop + 1);
+		await page.keyboard.up(mod);
+		await settle();
+		const added = await chord();
+		assert.equal(added.length, 3, `F added: ${added}`);
+		assert.equal(added[2] % 12, 5);
+		await page.keyboard.down(mod);
+		await page.mouse.click(c.x, staffTop + 1);
+		await page.keyboard.up(mod);
+		await settle();
+		assert.deepEqual(await chord(), [root, root + 4]);
+	});
 	assert.deepEqual(problems, []);
 	console.log('ok   no console errors');
 } finally {

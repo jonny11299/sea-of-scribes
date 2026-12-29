@@ -14,3 +14,8 @@ Read the ones that bear on your task before changing code.
 - [IDEAS.md](IDEAS.md): possible future features (audio file mixer, more master effects, VST3 sidecar), with
   difficulty and risks. Not approved work: don't build any of it unless asked. When one is picked up, move its spec to
   SPEC.md.
+- [suggestions.md](suggestions.md): research notes on how other notation apps and DAWs solve the same problems,
+  each with links to its sources. Part A is writing by hand for Guitar Pro 7 users (chords, mouse entry, length changes
+  and insert, bar fill, repeats and sections, GP keys, new song). Part B is recording, audio timing, engraving, file safety
+  and the Mustang's MIDI. Part C is aesthetics and UX (layout, visual design, calm feedback, learning, history). Written by a research agent. Not approved work, like IDEAS.md: don't build from it unless asked. When
+  adding to it, cite a source for every claim.

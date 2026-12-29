@@ -141,6 +141,19 @@ export function handleKey(e: KeyboardEvent) {
 		if (code === 'KeyG') {
 			handled();
 			ed.cycleGrouping();
+			return;
+		}
+		// Alt+Up/Down: the same note on the string above or below (the fret changes, the pitch doesn't).
+		if (code === 'ArrowUp' || code === 'ArrowDown') {
+			handled();
+			ed.shiftString(code === 'ArrowUp' ? -1 : 1);
+			return;
+		}
+		// Alt+2…9: add the note that interval above the chord (Shift: below), as in MuseScore.
+		const interval = digitOf(code);
+		if (interval !== null && interval >= 2) {
+			handled();
+			ed.addInterval(interval, e.shiftKey ? -1 : 1);
 		}
 		return;
 	}

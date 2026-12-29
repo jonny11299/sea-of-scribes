@@ -66,11 +66,22 @@ export interface Measure {
 	events: ScoreEvent[];
 }
 
+/**
+ * One instrument (a part). Every track has the same measures, and their meter, key and tempo are kept the same
+ * (the editor copies them from the track being edited to the others).
+ */
 export interface Track {
+	/** For this session only (not saved): links the part to its sound while the song is open. */
+	id: string;
 	name: string;
 	tuning: string;
+	/** Index into the instrument colours (`--inst-1` …); the part being edited sets the app's primary colour. */
+	color?: number;
 	measures: Measure[];
 }
+
+/** How many instrument colours there are (`--inst-1` … in global.css). */
+export const INSTRUMENT_COLORS = 32;
 
 export interface Score {
 	version: string;
@@ -111,8 +122,10 @@ export function emptyScore(tuning: TuningDef = DEFAULT_TUNING): Score {
 		tunings: [structuredClone(tuning)],
 		tracks: [
 			{
+				id: newId('t'),
 				name: 'Guitar',
 				tuning: tuning.id,
+				color: 0,
 				measures: [measure([], { time: { num: 4, den: 4 }, group: [1, 1, 1, 1], bpm: 120, key: 0 })]
 			}
 		]

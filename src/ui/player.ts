@@ -1,9 +1,9 @@
 /**
  * Thin handle on the alphaTab player, owned by the ScoreView that creates the API.
  *
- * alphaTab runs the transport, the cursor and the click. The guitar's sound comes from the Synth Engine: the
- * MIDI alphaTab generates for the score is handed to it, and alphaTab's own guitar track is silenced. With the
- * engine set to General MIDI on the Synth Engine page, alphaTab plays the guitar as before.
+ * alphaTab runs the transport, the cursor and the click. Each part's sound comes from its instrument's Synth
+ * Engine: the MIDI alphaTab generates for the score is handed to them, and alphaTab's own track for that part is
+ * silenced. A part set to General MIDI on the Synth Engine page plays through alphaTab as before.
  */
 import * as alphaTab from '@coderline/alphatab';
 import { app, say, editor, sound } from './state.svelte';
@@ -11,8 +11,8 @@ import { soundBeat } from '../engine/adapter/alphatab';
 import type { Pitch } from '../engine/model';
 import { trackTuning } from '../engine/model';
 import { openStrings } from '../engine/tunings';
-import { songNotes, type SongEvent } from '../audio/song';
-import { engine, playback, synth, setOnEngineChange } from './synth/synth.svelte';
+import { partNotes, type SongEvent } from '../audio/song';
+import { engine, playback, synth, setOnEngineChange, partPlaysSynth } from './synth/synth.svelte';
 
 let api: alphaTab.AlphaTabApi | null = null;
 let startTick: () => number = () => 0;
@@ -34,7 +34,7 @@ function playPending() {
 	pending = null;
 	if (!pitches || !api || app.playing || app.recording || !api.isReadyForPlayback) return;
 	try {
-		api.playBeat(soundBeat(editor().score, pitches));
+		api.playBeat(soundBeat(editor().score, pitches, editor().part));
 		ringingUntil = performance.now() + RING_MS;
 	} catch (e) {
 		// A missed note sound is harmless; dev builds report it so the browser tests catch it.
@@ -42,7 +42,7 @@ function playPending() {
 	}
 }
 
-/** alphaTab's MIDI → plain events for the Synth Engine. Track 0 is the guitar (1 is the click). */
+/** alphaTab's MIDI → plain events for the Synth Engine. Tracks 0 … parts − 1 are the parts; the click is last. */
 function toSongEvents(file: alphaTab.midi.MidiFile): SongEvent[] {
 	const out: SongEvent[] = [];
 	for (const e of file.events) {
@@ -70,9 +70,6 @@ function toSongEvents(file: alphaTab.midi.MidiFile): SongEvent[] {
 	return out;
 }
 
-function guitarTrack(): alphaTab.model.Track | undefined {
-	return api?.score?.tracks.find((t) => t.name !== 'Click');
-}
 
 export const player = {
 	/** `from` gives the tick playback starts at (the cursor). */
@@ -91,7 +88,7 @@ export const player = {
 		// alphaTab resets track volumes from the score right after it reports the player ready.
 		a.playerReady.on(() => setTimeout(() => api === a && this.setGuitarVolume(), 0));
 		a.midiLoad.on((file) => {
-			if (api === a) playback.setSong(songNotes(toSongEvents(file), file.division, 0));
+			if (api === a) playback.setSong(partNotes(toSongEvents(file), file.division, editor().score.tracks.length));
 		});
 		a.playerStateChanged.on((e) => {
 			if (api !== a) return;
@@ -131,8 +128,8 @@ export const player = {
 	sound(pitches: Pitch[]) {
 		if (!app.settings.soundOnEdit || app.playing || app.recording) return;
 		if (useSynth()) {
-			const score = editor().score;
-			const open = openStrings(trackTuning(score, score.tracks[0]));
+			const ed = editor();
+			const open = openStrings(trackTuning(ed.score, ed.track));
 			engine.preview(
 				pitches.map((p) => open[p.str] + p.fret),
 				100,
@@ -145,17 +142,18 @@ export const player = {
 		pendingTimer = setTimeout(playPending, 250);
 	},
 	setClick(on: boolean, volume: number) {
-		const click = api?.score?.tracks.find((t) => t.name === 'Click');
+		// The click comes after the parts.
+		const click = api?.score?.tracks[editor().score.tracks.length];
 		if (!api || !click) return;
 		api.changeTrackMute([click], !on);
 		api.changeTrackVolume([click], volume);
 		this.setGuitarVolume();
 	},
-	/** alphaTab's guitar is silent while the Synth Engine plays the score. */
+	/** alphaTab's track for a part is silent while that part's Synth Engine plays it. */
 	setGuitarVolume() {
-		const g = guitarTrack();
-		if (api && g) api.changeTrackVolume([g], useSynth() ? 0 : 1);
-		if (!useSynth()) playback.stop();
+		const tracks = api?.score?.tracks.filter((t) => t.index < editor().score.tracks.length) ?? [];
+		tracks.forEach((t) => api!.changeTrackVolume([t], partPlaysSynth(t.index) ? 0 : 1));
+		if (!editor().score.tracks.some((_, i) => partPlaysSynth(i))) playback.stop();
 	}
 };
 

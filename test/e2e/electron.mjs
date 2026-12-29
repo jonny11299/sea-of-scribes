@@ -46,7 +46,9 @@ try {
 	assert.equal(await count(), 5);
 	await menu('Select All');
 	await menu('Copy');
-	await menu('Paste');
+	await menu('Paste'); // over the selection, in place
+	assert.equal(await count(), 5);
+	await menu('Paste'); // the cursor is now past it: a second copy
 	assert.equal(await count(), 10);
 	console.log('ok   menus edit the score and save to disk');
 	await menu('Export');

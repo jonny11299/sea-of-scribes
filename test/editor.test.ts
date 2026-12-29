@@ -191,15 +191,49 @@ describe('editor: values and marks', () => {
 		expect(notes(ed)[0].kind).toBe('rest');
 	});
 
-	it('copy and paste the selection', () => {
-		const ed = fourEighths();
+	it('paste writes over the selection in place; the cursor goes past it, so pasting again repeats it', () => {
+		const ed = fresh();
+		ed.entryDur = frac(1, 8);
+		for (const l of ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'] as const) ed.letter(l);
 		ed.select(notes(ed)[0].id);
 		ed.select(notes(ed)[1].id, true);
 		ed.copy();
-		ed.select(notes(ed)[3].id);
+		ed.select(notes(ed)[4].id);
+		ed.select(notes(ed)[5].id, true);
 		ed.paste();
-		expect(notes(ed)).toHaveLength(6);
-		expect(new Set(notes(ed).map((e) => e.id)).size).toBe(6);
+		expect(midis(ed)).toEqual([48, 50, 52, 53, 48, 50, 59, 60].map((m) => m + 12));
+		expect(new Set(notes(ed).map((e) => e.id)).size).toBe(8);
+		expect(ed.cursorEvent()?.id).toBe(notes(ed)[6].id);
+		expect(ed.hasRange()).toBe(false);
+		ed.paste(); // over the last two
+		expect(midis(ed).slice(6)).toEqual([60, 62]);
+		expect(ed.cursor.id).toBeNull();
+		ed.paste(); // at the end: added after
+		expect(notes(ed)).toHaveLength(10);
+	});
+
+	it('pasting something shorter leaves rests for the rest of the selection; longer writes over what follows', () => {
+		const ed = fresh();
+		ed.entryDur = frac(1, 4);
+		for (let i = 0; i < 8; i++) ed.letter('E');
+		ed.entryDur = frac(1, 8);
+		ed.select(notes(ed)[0].id);
+		ed.changeValue('shorter'); // an 8th and an 8th rest
+		ed.copy(); // the 8th
+		ed.select(notes(ed)[2].id);
+		ed.select(notes(ed)[3].id, true);
+		ed.paste(); // an 8th over two quarters: 3/8 of rests after it
+		const kinds = (ed: Editor, mi: number) => ed.track.measures[mi].events.map((e) => `${e.kind[0]}${e.kind === 'tuplet' ? '' : toString(e.dur)}`);
+		expect(kinds(ed, 0)).toEqual(['n1/8', 'r1/8', 'n1/8', 'r1/4', 'r1/8', 'n1/4']);
+		// 3/8 pasted over the last quarter: across the barline, half of the next quarter becomes a rest.
+		ed.select(notes(ed)[0].id);
+		ed.select(notes(ed)[2].id, true);
+		ed.copy();
+		ed.select(notes(ed)[5].id);
+		ed.paste();
+		expect(ed.layout().measures.map((m) => m.fill)).toEqual(['full', 'full']);
+		expect(kinds(ed, 0).slice(5)).toEqual(['n1/8', 'r1/8']);
+		expect(kinds(ed, 1)).toEqual(['n1/8', 'r1/8', 'n1/4', 'n1/4', 'n1/4']);
 	});
 });
 
@@ -387,7 +421,8 @@ describe('editor: toolbar commands', () => {
 });
 
 describe('editor: a longer value writes over what follows', () => {
-	it('half → whole at beat 3/8 fills the measure and ties a dotted quarter into the next', () => {
+	/** Measure 1: three eighths, a half (G) and an eighth (A); measure 2: `second` (eighths, or rests with 'r'). */
+	const g = (second: string) => {
 		const ed = fresh();
 		ed.entryDur = frac(1, 8);
 		for (let i = 0; i < 3; i++) ed.letter('E'); // 3/8
@@ -395,27 +430,55 @@ describe('editor: a longer value writes over what follows', () => {
 		ed.letter('G'); // 3/8 + 1/2 = 7/8
 		ed.entryDur = frac(1, 8);
 		ed.letter('A'); // fills the bar
-		for (let i = 0; i < 8; i++) ed.letter('B'); // a full second bar
-		const g = notes(ed)[3];
-		ed.select(g.id);
+		for (let i = 0; i < second.length; i++) ed.letter('B');
+		[...second].forEach((c, i) => {
+			if (c !== 'r') return;
+			ed.select(notes(ed)[5 + i].id);
+			ed.toRest();
+		});
+		const id = notes(ed)[3].id;
+		ed.select(id);
+		return { ed, id };
+	};
+	const bars = (ed: Editor) =>
+		ed.track.measures.map((m) => m.events.map((e) => `${e.kind === 'rest' ? 'r' : ''}${toString((e as NoteEvent).dur)}${(e as NoteEvent).tie ? '~' : ''}`));
+
+	it('half → whole at beat 3/8, with rests after the barline: ties a dotted quarter into them', () => {
+		const { ed, id } = g('rrrnnnnn');
 		ed.changeValue('longer');
-		// Half tied to an eighth, tied to a dotted quarter: three notes, the A written over.
-		const ms = ed.track.measures.map((m) => m.events.map((e) => `${toString((e as NoteEvent).dur)}${(e as NoteEvent).tie ? '~' : ''}`));
+		// Half tied to an eighth (the A written over), tied to a dotted quarter over the three rests.
+		const ms = bars(ed);
 		expect(ms[0]).toEqual(['1/8', '1/8', '1/8', '1/2~', '1/8~']);
-		expect(ms[1][0]).toBe('3/8');
-		expect(ed.cursor.id).toBe(g.id);
-		const gPitch = pitchOf(ed.tuning, (g as NoteEvent).pitches[0]);
+		expect(ms[1]).toEqual(['3/8', '1/8', '1/8', '1/8', '1/8', '1/8']);
+		expect(ed.cursor.id).toBe(id);
+		const gPitch = pitchOf(ed.tuning, (notes(ed)[3] as NoteEvent).pitches[0]);
 		expect(pitchOf(ed.tuning, (ed.track.measures[1].events[0] as NoteEvent).pitches[0])).toBe(gPitch);
 		const lay = layoutTrack(ed.track);
 		expect(lay.measures[0].fill).toBe('full');
 		expect(lay.measures[1].fill).toBe('full');
-		// The second bar keeps its last five eighths.
-		expect(ms[1].slice(1)).toEqual(['1/8', '1/8', '1/8', '1/8', '1/8']);
 		// Right walks through each tied piece.
 		ed.right('notate');
 		ed.right('notate');
 		expect(ed.cursor.measure).toBe(1);
 		expect(toString(ed.cursorEvent()!.dur)).toBe('3/8');
+	});
+
+	it('a longer value never writes over notes in the next measure: it is refused and nothing changes', () => {
+		const { ed, id } = g('nnnnnnnn');
+		const before = ed.toXml();
+		ed.changeValue('longer');
+		expect(ed.toXml()).toBe(before);
+		expect(ed.message).toMatch(/next measure/);
+		expect(ed.cursor.id).toBe(id);
+	});
+
+	it('at the end of the song a longer value ties into a new measure', () => {
+		const { ed } = g('');
+		ed.changeValue('longer');
+		expect(bars(ed)).toEqual([
+			['1/8', '1/8', '1/8', '1/2~', '1/8~'],
+			['3/8']
+		]);
 	});
 
 	it('cutting into a note leaves rests for the rest of it', () => {
@@ -569,7 +632,7 @@ describe('editor: tuplets keep later notes in their time', () => {
 		expect(top(ed, 1)).toEqual(['2:3']);
 	});
 
-	it('a longer note pushes a tuplet right, and the push comes out of the rests after it', () => {
+	it('a longer note writes over a whole tuplet in its own measure', () => {
 		const ed = fresh();
 		ed.entryDur = frac(1, 4);
 		ed.letter('C');
@@ -587,7 +650,8 @@ describe('editor: tuplets keep later notes in their time', () => {
 		expect(top(ed)).toEqual(['n1/4', '3:2', 'r1/8', 'n1/8', 'r1/4']);
 		ed.select(ids[0]);
 		ed.changeValue('longer');
-		expect(top(ed)).toEqual(['n1/2', '3:2', 'n1/8', 'r1/8']);
+		// The tuplet is in the note's own measure, so it is written over like any note; nothing later moves.
+		expect(top(ed)).toEqual(['n1/2', 'r1/8', 'n1/8', 'r1/4']);
 		expect(ed.track.measures[1].events).toEqual([]);
 	});
 
@@ -734,5 +798,272 @@ describe('editor: runs move up a string', () => {
 		expect(tabOf(ed).at(-1)).toBe('4/5');
 		ed.movePitch(-1, 'half'); // back below the reach → A string 9
 		expect(tabOf(ed).at(-1)).toBe('5/9');
+	});
+});
+
+describe('editor: note values change in place', () => {
+	/** A 4/4 measure of the given values ("1/8", or "r1/8" for a rest), then `after` measures of quarters. */
+	const song = (values: string[], after = 0) => {
+		const ed = fresh();
+		for (const v of values) {
+			const [n, d] = v.replace('r', '').split('/').map(Number);
+			ed.entryDur = frac(n, d);
+			ed.letter('E');
+		}
+		ed.entryDur = frac(1, 4);
+		for (let i = 0; i < after * 4; i++) ed.letter('G');
+		values.forEach((v, i) => {
+			if (!v.startsWith('r')) return;
+			ed.select(notes(ed)[i].id);
+			ed.toRest();
+		});
+		return ed;
+	};
+	const bar = (ed: Editor, mi = 0) =>
+		ed.track.measures[mi].events.map((e) =>
+			e.kind === 'tuplet' ? `${e.n}:${e.m}` : `${e.kind === 'rest' ? 'r' : ''}${toString(e.dur)}${e.kind === 'note' && e.tie ? '~' : ''}`
+		);
+	const pick = (ed: Editor, i: number, j = i) => {
+		ed.select(notes(ed)[i].id);
+		if (j !== i) ed.select(notes(ed)[j].id, true);
+	};
+
+	it('shorter leaves rests right after the note; later notes stay where they were', () => {
+		const ed = song(['1/4', '1/4', '1/4', '1/4'], 1);
+		pick(ed, 1);
+		ed.changeValue('shorter');
+		expect(bar(ed)).toEqual(['1/4', '1/8', 'r1/8', '1/4', '1/4']);
+		expect(bar(ed, 1)).toEqual(['1/4', '1/4', '1/4', '1/4']);
+		ed.changeValue('shorter');
+		// The new rest comes first, so the rests fill out to the 8th.
+		expect(bar(ed)).toEqual(['1/4', '1/16', 'r1/16', 'r1/8', '1/4', '1/4']);
+		// The cursor stays on the note, so the key can be pressed again.
+		expect(ed.cursorEvent()?.dur).toEqual(frac(1, 16));
+	});
+
+	it('the last note of the song just gets shorter: no rests, so typing carries on after it', () => {
+		const ed = song(['1/4', '1/4', '1/4', '1/4']);
+		pick(ed, 3);
+		ed.changeValue('shorter');
+		expect(bar(ed)).toEqual(['1/4', '1/4', '1/4', '1/8']);
+	});
+
+	it('longer fills the rests after it first, then writes over notes in its measure', () => {
+		const ed = song(['1/8', 'r1/8', '1/4', '1/2'], 1);
+		pick(ed, 0);
+		ed.changeValue('longer'); // the rest
+		expect(bar(ed)).toEqual(['1/4', '1/4', '1/2']);
+		ed.changeValue('longer'); // the quarter
+		expect(bar(ed)).toEqual(['1/2', '1/2']);
+		ed.toggleDot(); // half of the half: the rest of it becomes a rest
+		expect(bar(ed)).toEqual(['3/4', 'r1/4']);
+		expect(bar(ed, 1)).toEqual(['1/4', '1/4', '1/4', '1/4']);
+	});
+
+	it('longer crosses the barline only over rests', () => {
+		const ed = song(['1/2', '1/4', '1/4'], 1);
+		pick(ed, 3);
+		ed.toRest(); // the next measure starts with a quarter rest
+		pick(ed, 2);
+		ed.changeValue('longer');
+		expect(bar(ed)).toEqual(['1/2', '1/4', '1/4~']);
+		expect(bar(ed, 1)).toEqual(['1/4', '1/4', '1/4', '1/4']);
+		ed.changeValue('longer'); // would need the G on beat 2
+		expect(ed.message).toMatch(/next measure/);
+		expect(bar(ed, 1)).toEqual(['1/4', '1/4', '1/4', '1/4']);
+	});
+
+	it('a tie to a note that is written over, or rested away, is dropped', () => {
+		const ed = song(['1/4', '1/4', '1/2']);
+		pick(ed, 0);
+		ed.toggleTie();
+		ed.changeValue('shorter');
+		expect(bar(ed)).toEqual(['1/8', 'r1/8', '1/4', '1/2']);
+	});
+
+	it('a range changes as one block: the rests, or the writing over, come after it', () => {
+		const ed = song(['1/4', '1/4', '1/4', '1/4'], 1);
+		pick(ed, 0, 1);
+		ed.changeValue('shorter');
+		expect(bar(ed)).toEqual(['1/8', '1/8', 'r1/4', '1/4', '1/4']);
+		ed.changeValue('longer');
+		ed.changeValue('longer');
+		expect(bar(ed)).toEqual(['1/2', '1/2']);
+		expect(bar(ed, 1)).toEqual(['1/4', '1/4', '1/4', '1/4']);
+	});
+
+	it('inside a tuplet, the tuplet keeps its length', () => {
+		const ed = song(['1/8', '1/8', '1/8', '1/4', '1/4', '1/8'], 0);
+		pick(ed, 0, 2);
+		expect(ed.tuplet('3')).toBe(true);
+		const len = realLength(ed.track.measures[0].events[0]);
+		pick(ed, 0);
+		ed.changeValue('shorter');
+		expect(realLength(ed.track.measures[0].events[0])).toEqual(len);
+		pick(ed, 0);
+		ed.changeValue('longer');
+		ed.changeValue('longer'); // the 8th rest and the second 8th
+		expect(realLength(ed.track.measures[0].events[0])).toEqual(len);
+		ed.changeValue('longer'); // past the tuplet's end
+		expect(ed.message).toMatch(/inside the tuplet/);
+		// Making the tuplet left an 8th rest after it.
+		expect(bar(ed).slice(1)).toEqual(['r1/8', '1/4', '1/4', '1/8']);
+	});
+});
+
+describe('editor: parts (instruments)', () => {
+	const two = () => {
+		const ed = fresh();
+		ed.entryDur = frac(1, 4);
+		for (let i = 0; i < 8; i++) ed.letter('E');
+		ed.addPart(1);
+		return ed;
+	};
+
+	it('a new part has the same measures, empty, and becomes the one edited', () => {
+		const ed = two();
+		expect(ed.score.tracks).toHaveLength(2);
+		expect(ed.part).toBe(1);
+		expect(ed.track.name).toBe('Instrument 2');
+		expect(ed.track.color).toBe(1);
+		expect(ed.track.measures).toHaveLength(2);
+		expect(notes(ed)).toHaveLength(0);
+		ed.setPart(0);
+		expect(notes(ed)).toHaveLength(8);
+	});
+
+	it('meter, key and tempo changes in one part reach every part', () => {
+		const ed = two();
+		ed.goTo(1);
+		ed.meter('7/8');
+		ed.key('2#');
+		ed.tempo(90);
+		for (const t of ed.score.tracks) {
+			const r = resolveMeasures(t)[1];
+			expect([r.time.num, r.key, r.bpm]).toEqual([7, 2, 90]);
+		}
+	});
+
+	it('inserting, deleting and growing measures keeps the parts lined up', () => {
+		const ed = two();
+		ed.setPart(0);
+		const second = ed.score.tracks[1].measures.map((m) => m.id);
+		ed.insertMeasureAt(1);
+		expect(ed.score.tracks.map((t) => t.measures.length)).toEqual([3, 3]);
+		expect(ed.score.tracks[1].measures[0].id).toBe(second[0]);
+		expect(ed.score.tracks[1].measures[2].id).toBe(second[1]);
+		ed.goTo(1);
+		ed.deleteMeasures();
+		expect(ed.score.tracks[1].measures.map((m) => m.id)).toEqual(second);
+		// Writing past the end of part 2 adds a measure to part 1 too.
+		ed.setPart(1);
+		ed.goTo(1);
+		ed.entryDur = frac(1, 1);
+		ed.letter('C');
+		ed.letter('C');
+		expect(ed.score.tracks.map((t) => t.measures.length)).toEqual([3, 3]);
+	});
+
+	it('undo goes back to the part the edit was in; removing a part can be undone', () => {
+		const ed = two();
+		ed.letter('G');
+		ed.setPart(0);
+		ed.undo();
+		expect(ed.part).toBe(1);
+		ed.removePart(1);
+		expect(ed.score.tracks).toHaveLength(1);
+		expect(ed.part).toBe(0);
+		ed.undo();
+		expect(ed.score.tracks).toHaveLength(2);
+		ed.removePart(0);
+		expect(ed.removePart(0)).toBe(false);
+		expect(ed.message).toMatch(/at least one/);
+	});
+
+	it('names and colours are saved in score.xml; every part reads back in step', () => {
+		const ed = two();
+		ed.renamePart(1, 'Bass');
+		ed.setPartColor(1, 5);
+		ed.letter('A');
+		const back = Editor.fromXml(ed.toXml());
+		expect(back.score.tracks.map((t) => [t.name, t.color, t.measures.length])).toEqual([
+			['Guitar', 0, 2],
+			['Bass', 5, 2]
+		]);
+		expect(back.score.tracks[1].measures.flatMap((m) => m.events)).toHaveLength(1);
+	});
+});
+
+describe('editor: chords in Notate', () => {
+	const one = () => {
+		const ed = fresh();
+		ed.entryDur = frac(1, 4);
+		ed.letter('C'); // C4 (60)
+		ed.left();
+		return ed;
+	};
+	const chordMidis = (ed: Editor) => (ed.cursorEvent() as NoteEvent).pitches.map((p) => pitchOf(ed.tuning, p)).sort((a, b) => a - b);
+
+	it('Mod+click adds a pitch to the note, on a free string; again takes it out', () => {
+		const ed = one();
+		const before = chordMidis(ed);
+		ed.toggleChordPitch(before[0] + 4);
+		expect(chordMidis(ed)).toEqual([before[0], before[0] + 4]);
+		const strs = (ed.cursorEvent() as NoteEvent).pitches.map((p) => p.str);
+		expect(new Set(strs).size).toBe(2);
+		ed.toggleChordPitch(before[0] + 4);
+		expect(chordMidis(ed)).toEqual(before);
+		ed.toggleChordPitch(before[0]);
+		expect(ed.message).toMatch(/at least one/);
+	});
+
+	it('Alt+3 adds a third above in the key, Alt+5 a fifth above the top; Shift goes below', () => {
+		const ed = one();
+		const c = chordMidis(ed)[0];
+		ed.addInterval(3);
+		expect(chordMidis(ed)).toEqual([c, c + 4]); // C E
+		ed.addInterval(3);
+		expect(chordMidis(ed)).toEqual([c, c + 4, c + 7]); // C E G
+		ed.addInterval(4, -1);
+		expect(chordMidis(ed)).toEqual([c - 5, c, c + 4, c + 7]); // G below
+	});
+
+	it('a click with Mod on a rest makes it a note', () => {
+		const ed = one();
+		ed.toRest();
+		ed.toggleChordPitch(64);
+		expect(chordMidis(ed)).toEqual([64]);
+	});
+});
+
+describe('editor: moving a note to another string', () => {
+	it('Alt+Down puts the same pitch on the string below, a higher fret; the Tab cursor follows', () => {
+		const ed = fresh();
+		ed.setString(2);
+		ed.fret(5); // B string, fret 5 = E4
+		const before = midis(ed);
+		ed.shiftString(1);
+		const p = (notes(ed)[0] as NoteEvent).pitches[0];
+		expect([p.str, p.fret]).toEqual([3, 9]);
+		expect(midis(ed)).toEqual(before);
+		expect(ed.string).toBe(3);
+		ed.shiftString(-1);
+		ed.shiftString(-1);
+		expect((notes(ed)[0] as NoteEvent).pitches[0]).toMatchObject({ str: 1, fret: 0 });
+		ed.shiftString(-1);
+		expect(ed.message).toMatch(/no string above/);
+	});
+
+	it('is refused when the fret would go below 0 or the string is taken', () => {
+		const ed = fresh();
+		ed.setString(6);
+		ed.fret(2);
+		ed.shiftString(-1); // A string: fret −3
+		expect(ed.message).toMatch(/out of range/);
+		ed.setString(5);
+		ed.fret(7); // a chord: 6/2 + 5/7
+		ed.setString(6);
+		ed.shiftString(-1);
+		expect(ed.message).toMatch(/already has a note/);
 	});
 });

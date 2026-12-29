@@ -174,14 +174,16 @@ near(db(await bass(12)) - db(await bass(0)), 11, 'bass knob', 2);
 const eq = {
 	on: true,
 	bands: {
-		0: { gain: 6 },
-		1: { gain: -9, q: 4 },
-		2: { gain: 5 },
-		3: { gain: -4, q: 0.5 },
-		4: { gain: 8 }
+		0: { on: true, freq: 60, q: 1.5 },
+		1: { gain: 6 },
+		2: { gain: -9, q: 4 },
+		3: { gain: 5 },
+		4: { gain: -4, q: 0.5 },
+		5: { gain: 8 },
+		6: { on: true, freq: 9000 }
 	}
 };
-for (const freq of [40, 300, 420, 1000, 3500, 12000]) {
+for (const freq of [40, 60, 300, 420, 1000, 3500, 12000]) {
 	const drawn = await lab.evaluate(
 		async ({ eq, freq }) => {
 			const { defaultFx, eqDb } = await import('/src/audio/fx.ts');
@@ -273,7 +275,8 @@ for (const n of ['Pedal', 'Saturator']) {
 }
 const view = effects.getByRole('img', { name: 'EQ curve' });
 await view.scrollIntoViewIfNeeded();
-const point = await view.locator('.point circle').nth(2).boundingBox();
+// Mid 2 (point 4, after the high-pass and the low shelf).
+const point = await view.locator('.point circle').nth(3).boundingBox();
 const [px, py] = [point.x + point.width / 2, point.y + point.height / 2];
 await page.mouse.move(px, py);
 await page.mouse.down();
@@ -281,14 +284,24 @@ await page.mouse.move(px + 60, py - 30, { steps: 4 });
 await page.mouse.up();
 await page.mouse.wheel(0, -100);
 await settle();
+// The high-pass (point 1): off until dragged; it moves sideways only.
+const hp = await view.locator('.point circle').nth(0).boundingBox();
+const [hx, hy] = [hp.x + hp.width / 2, hp.y + hp.height / 2];
+await page.mouse.move(hx, hy);
+await page.mouse.down();
+await page.mouse.move(hx + 40, hy - 40, { steps: 4 });
+await page.mouse.up();
+await settle();
+assert.ok(await effects.getByRole('checkbox', { name: /High-pass/ }).isChecked(), 'dragging the high-pass switches it on');
 await page.getByRole('button', { name: 'Save', exact: true }).click();
 await page.waitForFunction(() => window.saved['synth.json']);
 const saved = JSON.parse(await page.evaluate(() => window.saved['synth.json'])).fx;
 assert.equal(saved.pedal.type, 'fuzz');
 assert.equal(saved.saturator.curve, 'sinefold');
 assert.ok(saved.pedal.on && saved.saturator.on && saved.eq.on);
-assert.ok(saved.eq.bands[2].freq > 1200 && saved.eq.bands[2].gain > 3, 'dragging moves the band');
-assert.ok(saved.eq.bands[2].q > 1, 'scrolling narrows it');
+assert.ok(saved.eq.bands[3].freq > 1200 && saved.eq.bands[3].gain > 3, 'dragging moves the band');
+assert.ok(saved.eq.bands[3].q > 1, 'scrolling narrows it');
+assert.ok(saved.eq.bands[0].on && saved.eq.bands[0].freq > 40 && saved.eq.bands[0].gain === 0, 'the high-pass moved, with no gain');
 
 for (const width of [1000, 720]) {
 	await page.setViewportSize({ width, height: 1250 });

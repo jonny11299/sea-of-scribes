@@ -1,9 +1,10 @@
 /**
  * Plays the score's notes through the Synth Engine, in step with alphaTab's player. alphaTab still runs the
- * transport, the cursor and the click (its guitar track is silenced); it reports its position, and notes are
- * scheduled on the audio clock a little ahead of it.
+ * transport, the cursor and the click (its tracks are silenced for parts played here); it reports its position,
+ * and notes are scheduled on the audio clock a little ahead of it. Each part has its own engine.
  */
 import type { Engine } from './engine';
+import { audio } from './context';
 import { eventsBetween, type SongNote } from './song';
 
 const LOOKAHEAD_S = 0.12;
@@ -22,9 +23,25 @@ export class Playback {
 	private speed = 1;
 	/** Song ms scheduled up to. */
 	private done = 0;
+	/** Off when no part plays through the Synth Engine. */
 	enabled = true;
 
-	constructor(private engine: Engine) {}
+	/**
+	 * `engineFor` gives the engine playing a part, or null when that part plays through General MIDI; `engines`
+	 * every part's engine, to silence them all.
+	 */
+	constructor(
+		private engineFor: (part: number) => Engine | null,
+		private engines: () => Engine[]
+	) {}
+
+	private now(): number {
+		return audio().currentTime;
+	}
+
+	private releaseAll() {
+		for (const e of this.engines()) e.releaseAll();
+	}
 
 	get playing(): boolean {
 		return this.timer !== null;
@@ -41,7 +58,7 @@ export class Playback {
 	start(songMs: number, speed = 1) {
 		this.stop();
 		if (!this.enabled) return;
-		this.engine.context();
+		audio();
 		this.speed = speed || 1;
 		this.waitingFrom = songMs;
 		this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -53,7 +70,7 @@ export class Playback {
 	/** alphaTab reported its position. */
 	position(songMs: number, isSeek: boolean) {
 		if (!this.timer) return;
-		const now = this.engine.now();
+		const now = this.now();
 		if (this.waitingFrom !== null) {
 			if (isSeek) this.waitingFrom = songMs;
 			else if (songMs > this.waitingFrom) {
@@ -68,7 +85,7 @@ export class Playback {
 		const expected = this.songAt(now);
 		const off = songMs - expected;
 		if (isSeek || Math.abs(off) > RESYNC_MS) {
-			this.engine.releaseAll();
+			this.releaseAll();
 			this.anchor(songMs, now);
 		} else {
 			// Drift slowly toward alphaTab's clock without jitter.
@@ -80,7 +97,7 @@ export class Playback {
 		if (this.timer) clearInterval(this.timer);
 		this.timer = null;
 		this.waitingFrom = null;
-		this.engine.releaseAll();
+		this.releaseAll();
 	}
 
 	private anchor(songMs: number, ctxTime: number) {
@@ -99,15 +116,17 @@ export class Playback {
 
 	private tick() {
 		if (this.waitingFrom !== null) return;
-		const now = this.engine.now();
+		const now = this.now();
 		const horizon = this.songAt(now + LOOKAHEAD_S);
 		if (horizon <= this.done) return;
 		for (const e of eventsBetween(this.notes, this.done, horizon)) {
 			const t = this.ctxAt(e.at);
+			const engine = this.engineFor(e.note.part);
+			if (!engine) continue;
 			if (e.kind === 'on') {
 				if (t < now - LATE_S) continue;
-				this.engine.noteOn(e.note.key, e.note.vel, t);
-			} else this.engine.noteOff(e.note.key, t);
+				engine.noteOn(e.note.key, e.note.vel, t);
+			} else engine.noteOff(e.note.key, t);
 		}
 		this.done = horizon;
 	}

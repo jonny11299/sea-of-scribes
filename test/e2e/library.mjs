@@ -178,7 +178,7 @@ const answer = (name) => ask.getByRole('button', { name }).click();
 assert.match(await current(), /edited/, 'loading samples changed the sound');
 const before = [await sound(), await current()];
 await pick('Default', 'Tri Synth');
-assert.match(await ask.textContent(), /Opening a new preset will lose unsaved changes/);
+assert.match(await ask.textContent(), /Opening a new preset will lose unsaved changes to your instrument/);
 if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ask.png` });
 await answer('Cancel');
 await ask.waitFor({ state: 'hidden' });
