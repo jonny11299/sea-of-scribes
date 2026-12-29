@@ -109,6 +109,20 @@ try {
 	assert.ok((await fs.readFile(path.join(project, 'sounds/slot2-tone_A3.wav'))).equals(wav()), 'the song carries its samples');
 	console.log('ok   presets and samples are files in the library folders');
 
+	// A multi-sample instrument loads from the packaged files, and the song refers to it rather than copying it.
+	const sampleBox = page.getByRole('group', { name: 'Samples', exact: true });
+	await sampleBox.getByRole('button', { name: 'Instruments', exact: true }).click();
+	await sampleBox.getByRole('button', { name: 'Load Piano Multi into slot 3' }).click();
+	const third = page.locator('.slots .row').nth(2);
+	await third.locator('.multi-label', { hasText: 'Multi-sample' }).waitFor();
+	assert.equal(await third.locator('.error').count(), 0, 'loaded without an error');
+	await menu('Save');
+	await page.waitForTimeout(500);
+	const saved = JSON.parse(await fs.readFile(path.join(project, 'synth.json'), 'utf8'));
+	assert.equal(saved.sampler.slots[2].src, 'inst:piano-multi');
+	assert.ok(!(await fs.readdir(path.join(project, 'sounds'))).some((f) => f.startsWith('slot3')), 'not copied');
+	console.log('ok   a multi-sample instrument loads and is saved by name');
+
 	// Renaming a saved project renames its folder.
 	await page.locator('.project .name').click();
 	await page.getByRole('textbox', { name: 'Project name' }).fill('Ballad');

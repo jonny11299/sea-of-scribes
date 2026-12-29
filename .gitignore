@@ -43,3 +43,6 @@ build
 
 # Mood board, crops and mockups for design/VISUAL.md: reference art with unknown licences.
 design/moodboard/
+
+# Source recordings for samples/instruments (scripts/instruments.py)
+/new-samples

@@ -18,6 +18,10 @@ npm start          # run the built app
 npm run dist:mac   # packaged installers (electron-builder); dist:win on Windows
 ```
 
+`samples/audio/` holds the samples that ship with the app (any audio file put there ships). `samples/instruments/`
+holds the multi-sample instruments, made from long recordings of held notes by `python3 scripts/instruments.py
+[source folder]` (needs numpy and ffmpeg; the source WAVs go in the git-ignored `new-samples/multi-sample/`).
+
 `samples/odd-meters/` is a project folder (23/16 with nested tuplets, 17/16 with a tempo change) to open with Mod+O.
 
 ## Layout
@@ -27,7 +31,7 @@ npm run dist:mac   # packaged installers (electron-builder); dist:win on Windows
   and transpose, the editor commands behind every hotkey (`editor.ts`), take files, the render step (`quantize.ts`),
   velocity mapping, the click pattern, and the alphaTab adapter + .gp export (`adapter/alphatab.ts`).
 - `src/audio/` — the Synth Engine (no UI): patch and presets, the Web Audio engine (waveform synth + three-slot
-  sampler), the effects (pedal, saturator, EQ), AIFF reader, sample loading, and the scheduler that plays the score in step with alphaTab.
+  sampler, whose slots take samples or multi-sample instruments), the effects (pedal, saturator, EQ), AIFF reader, sample loading, and the scheduler that plays the score in step with alphaTab.
 - `src/ui/` — Svelte 5 UI: transport bar, score view (alphaTab), panels, Settings with the MIDI logger, recorder.
 - `electron/` — main process (MIDI permission, menus, project folders, dialogs) and preload bridge.
 - `test/` — Vitest tests for every time-model rule, XML, editor commands, adapter/.gp round trip, quantizer.

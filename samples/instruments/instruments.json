@@ -1,0 +1,685 @@
+{
+	"about": "Made by scripts/instruments.py; run it again rather than editing this file.",
+	"recordings": {
+		"bass": {
+			"file": "bass.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 5.86,
+					"cents": -3.8
+				},
+				{
+					"root": 30,
+					"start": 5.88,
+					"length": 5.86,
+					"cents": -3.7
+				},
+				{
+					"root": 36,
+					"start": 11.76,
+					"length": 5.86,
+					"cents": 3.0
+				},
+				{
+					"root": 42,
+					"start": 17.64,
+					"length": 5.88,
+					"cents": 3.6
+				},
+				{
+					"root": 48,
+					"start": 23.54,
+					"length": 5.86,
+					"cents": 0.7
+				},
+				{
+					"root": 54,
+					"start": 29.42,
+					"length": 5.88,
+					"cents": -0.8
+				},
+				{
+					"root": 60,
+					"start": 35.32,
+					"length": 5.62,
+					"cents": 0.1
+				}
+			]
+		},
+		"e-piano": {
+			"file": "e-piano.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 7.99633,
+					"cents": -2.8
+				},
+				{
+					"root": 30,
+					"start": 8.01633,
+					"length": 7.99917,
+					"cents": -2.9
+				},
+				{
+					"root": 36,
+					"start": 16.0355,
+					"length": 8.0,
+					"cents": -0.7
+				},
+				{
+					"root": 42,
+					"start": 24.0555,
+					"length": 8.0,
+					"cents": -0.3
+				},
+				{
+					"root": 48,
+					"start": 32.0755,
+					"length": 8.0,
+					"cents": -2.1
+				},
+				{
+					"root": 54,
+					"start": 40.0955,
+					"length": 8.0,
+					"cents": -1.6
+				},
+				{
+					"root": 60,
+					"start": 48.1155,
+					"length": 8.0,
+					"cents": -1.2
+				},
+				{
+					"root": 66,
+					"start": 56.1355,
+					"length": 8.0,
+					"cents": -1.6
+				},
+				{
+					"root": 72,
+					"start": 64.1555,
+					"length": 8.0,
+					"cents": -2.0
+				},
+				{
+					"root": 78,
+					"start": 72.1755,
+					"length": 8.0,
+					"cents": 0.5
+				},
+				{
+					"root": 84,
+					"start": 80.1955,
+					"length": 7.99998,
+					"cents": -1.6
+				},
+				{
+					"root": 90,
+					"start": 88.21548,
+					"length": 8.0,
+					"cents": -0.3
+				},
+				{
+					"root": 96,
+					"start": 96.23548,
+					"length": 8.0,
+					"cents": -5.1
+				}
+			]
+		},
+		"jazz-guitar": {
+			"file": "jazz-guitar.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 5.98,
+					"cents": 22.3
+				},
+				{
+					"root": 30,
+					"start": 6.0,
+					"length": 5.92,
+					"cents": 18.6
+				},
+				{
+					"root": 36,
+					"start": 11.94,
+					"length": 5.9,
+					"cents": 16.3
+				},
+				{
+					"root": 42,
+					"start": 17.86,
+					"length": 5.86,
+					"cents": 12.5
+				},
+				{
+					"root": 48,
+					"start": 23.74,
+					"length": 5.86,
+					"cents": 10.3
+				},
+				{
+					"root": 54,
+					"start": 29.62,
+					"length": 5.86,
+					"cents": 6.6
+				},
+				{
+					"root": 60,
+					"start": 35.5,
+					"length": 5.86,
+					"cents": 4.5
+				},
+				{
+					"root": 66,
+					"start": 41.38,
+					"length": 5.86,
+					"cents": 0.7
+				},
+				{
+					"root": 72,
+					"start": 47.26,
+					"length": 5.86,
+					"cents": -1.4
+				},
+				{
+					"root": 78,
+					"start": 53.14,
+					"length": 5.86,
+					"cents": -5.2
+				},
+				{
+					"root": 84,
+					"start": 59.02,
+					"length": 5.86,
+					"cents": -7.2
+				},
+				{
+					"root": 90,
+					"start": 64.9,
+					"length": 5.86,
+					"cents": -11.0
+				},
+				{
+					"root": 96,
+					"start": 70.78,
+					"length": 5.86,
+					"cents": -13.0
+				},
+				{
+					"root": 102,
+					"start": 76.66,
+					"length": 5.86,
+					"cents": -16.8
+				},
+				{
+					"root": 108,
+					"start": 82.54,
+					"length": 5.88,
+					"cents": -18.7
+				}
+			]
+		},
+		"nylon-bridge": {
+			"file": "nylon-bridge.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 5.98,
+					"cents": 0.1
+				},
+				{
+					"root": 30,
+					"start": 6.0,
+					"length": 5.98,
+					"cents": -0.8
+				},
+				{
+					"root": 36,
+					"start": 12.0,
+					"length": 5.96,
+					"cents": 0.1
+				},
+				{
+					"root": 42,
+					"start": 17.98,
+					"length": 5.94,
+					"cents": -0.8
+				},
+				{
+					"root": 48,
+					"start": 23.94,
+					"length": 5.92,
+					"cents": 0.1
+				},
+				{
+					"root": 54,
+					"start": 29.88,
+					"length": 5.9,
+					"cents": -0.8
+				},
+				{
+					"root": 60,
+					"start": 35.8,
+					"length": 5.88,
+					"cents": 0.1
+				},
+				{
+					"root": 66,
+					"start": 41.7,
+					"length": 5.88,
+					"cents": -0.7
+				},
+				{
+					"root": 72,
+					"start": 47.6,
+					"length": 5.88,
+					"cents": 0.2
+				},
+				{
+					"root": 78,
+					"start": 53.5,
+					"length": 5.88,
+					"cents": -0.7
+				},
+				{
+					"root": 84,
+					"start": 59.4,
+					"length": 5.88,
+					"cents": 0.3
+				},
+				{
+					"root": 90,
+					"start": 65.3,
+					"length": 5.88,
+					"cents": -0.6
+				},
+				{
+					"root": 96,
+					"start": 71.2,
+					"length": 5.88,
+					"cents": 0.4
+				},
+				{
+					"root": 102,
+					"start": 77.1,
+					"length": 5.86,
+					"cents": -0.5
+				},
+				{
+					"root": 108,
+					"start": 82.98,
+					"length": 5.86,
+					"cents": 0.6
+				}
+			]
+		},
+		"nylon-neck": {
+			"file": "nylon-neck.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 5.98,
+					"cents": 0.1
+				},
+				{
+					"root": 30,
+					"start": 6.0,
+					"length": 5.98,
+					"cents": -0.8
+				},
+				{
+					"root": 36,
+					"start": 12.0,
+					"length": 5.96,
+					"cents": 0.1
+				},
+				{
+					"root": 42,
+					"start": 17.98,
+					"length": 5.94,
+					"cents": -0.8
+				},
+				{
+					"root": 48,
+					"start": 23.94,
+					"length": 5.92,
+					"cents": 0.1
+				},
+				{
+					"root": 54,
+					"start": 29.88,
+					"length": 5.9,
+					"cents": -0.8
+				},
+				{
+					"root": 60,
+					"start": 35.8,
+					"length": 5.88,
+					"cents": 0.1
+				},
+				{
+					"root": 66,
+					"start": 41.7,
+					"length": 5.88,
+					"cents": -0.7
+				},
+				{
+					"root": 72,
+					"start": 47.6,
+					"length": 5.88,
+					"cents": 0.2
+				},
+				{
+					"root": 78,
+					"start": 53.5,
+					"length": 5.88,
+					"cents": -0.7
+				},
+				{
+					"root": 84,
+					"start": 59.4,
+					"length": 5.88,
+					"cents": 0.3
+				},
+				{
+					"root": 90,
+					"start": 65.3,
+					"length": 5.88,
+					"cents": -0.6
+				},
+				{
+					"root": 96,
+					"start": 71.2,
+					"length": 5.88,
+					"cents": 0.4
+				},
+				{
+					"root": 102,
+					"start": 77.1,
+					"length": 5.86,
+					"cents": -0.5
+				},
+				{
+					"root": 108,
+					"start": 82.98,
+					"length": 5.86,
+					"cents": 0.6
+				}
+			]
+		},
+		"piano-soft": {
+			"file": "piano-soft.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 7.99733,
+					"cents": 0.0
+				},
+				{
+					"root": 30,
+					"start": 8.01733,
+					"length": 8.0,
+					"cents": 0.0
+				},
+				{
+					"root": 36,
+					"start": 16.03733,
+					"length": 7.99871,
+					"cents": 0.0
+				},
+				{
+					"root": 42,
+					"start": 24.05604,
+					"length": 7.99583,
+					"cents": 0.0
+				},
+				{
+					"root": 48,
+					"start": 32.07187,
+					"length": 7.9996,
+					"cents": 0.0
+				},
+				{
+					"root": 54,
+					"start": 40.09148,
+					"length": 7.99506,
+					"cents": 0.0
+				},
+				{
+					"root": 60,
+					"start": 48.10654,
+					"length": 7.99812,
+					"cents": 0.0
+				},
+				{
+					"root": 66,
+					"start": 56.12467,
+					"length": 7.99785,
+					"cents": 0.0
+				},
+				{
+					"root": 72,
+					"start": 64.14252,
+					"length": 7.99902,
+					"cents": 0.0
+				},
+				{
+					"root": 78,
+					"start": 72.16154,
+					"length": 7.99823,
+					"cents": 0.0
+				},
+				{
+					"root": 84,
+					"start": 80.17977,
+					"length": 7.99754,
+					"cents": 0.0
+				},
+				{
+					"root": 90,
+					"start": 88.19731,
+					"length": 7.8,
+					"cents": 0.0
+				},
+				{
+					"root": 96,
+					"start": 96.01731,
+					"length": 5.06,
+					"cents": 0.0
+				},
+				{
+					"root": 102,
+					"start": 101.09731,
+					"length": 4.4,
+					"cents": 0.0
+				},
+				{
+					"root": 108,
+					"start": 105.51731,
+					"length": 5.26,
+					"cents": 0.0
+				}
+			]
+		},
+		"piano-hard": {
+			"file": "piano-hard.flac",
+			"zones": [
+				{
+					"root": 24,
+					"start": 0.0,
+					"length": 7.99733,
+					"cents": 0.0
+				},
+				{
+					"root": 30,
+					"start": 8.01733,
+					"length": 8.0,
+					"cents": 0.0
+				},
+				{
+					"root": 36,
+					"start": 16.03733,
+					"length": 7.99871,
+					"cents": 0.0
+				},
+				{
+					"root": 42,
+					"start": 24.05604,
+					"length": 7.99583,
+					"cents": 0.0
+				},
+				{
+					"root": 48,
+					"start": 32.07187,
+					"length": 7.9996,
+					"cents": 0.0
+				},
+				{
+					"root": 54,
+					"start": 40.09148,
+					"length": 7.99506,
+					"cents": 0.0
+				},
+				{
+					"root": 60,
+					"start": 48.10654,
+					"length": 7.99812,
+					"cents": 0.0
+				},
+				{
+					"root": 66,
+					"start": 56.12467,
+					"length": 7.99785,
+					"cents": 0.0
+				},
+				{
+					"root": 72,
+					"start": 64.14252,
+					"length": 7.99902,
+					"cents": 0.0
+				},
+				{
+					"root": 78,
+					"start": 72.16154,
+					"length": 7.99823,
+					"cents": 0.0
+				},
+				{
+					"root": 84,
+					"start": 80.17977,
+					"length": 7.99754,
+					"cents": 0.0
+				},
+				{
+					"root": 90,
+					"start": 88.19731,
+					"length": 7.8,
+					"cents": 0.0
+				},
+				{
+					"root": 96,
+					"start": 96.01731,
+					"length": 5.06,
+					"cents": 0.0
+				},
+				{
+					"root": 102,
+					"start": 101.09731,
+					"length": 4.4,
+					"cents": 0.0
+				},
+				{
+					"root": 108,
+					"start": 105.51731,
+					"length": 5.26,
+					"cents": 0.0
+				}
+			]
+		}
+	},
+	"instruments": [
+		{
+			"id": "bass",
+			"name": "Bass",
+			"layers": [
+				"bass"
+			]
+		},
+		{
+			"id": "e-piano",
+			"name": "E Piano",
+			"layers": [
+				"e-piano"
+			]
+		},
+		{
+			"id": "jazz-guitar",
+			"name": "Jazz Guitar",
+			"layers": [
+				"jazz-guitar"
+			]
+		},
+		{
+			"id": "nylon-bridge",
+			"name": "Nylon Bridge",
+			"layers": [
+				"nylon-bridge"
+			]
+		},
+		{
+			"id": "nylon-neck",
+			"name": "Nylon Neck",
+			"layers": [
+				"nylon-neck"
+			]
+		},
+		{
+			"id": "nylon-multi",
+			"name": "Nylon Multi",
+			"layers": [
+				"nylon-bridge",
+				"nylon-neck"
+			],
+			"blend": [
+				"Bridge",
+				"Neck"
+			]
+		},
+		{
+			"id": "piano-soft",
+			"name": "Piano Soft",
+			"layers": [
+				"piano-soft"
+			]
+		},
+		{
+			"id": "piano-hard",
+			"name": "Piano Hard",
+			"layers": [
+				"piano-hard"
+			]
+		},
+		{
+			"id": "piano-multi",
+			"name": "Piano Multi",
+			"layers": [
+				"piano-soft",
+				"piano-hard"
+			],
+			"blend": [
+				"Soft",
+				"Hard"
+			]
+		}
+	]
+}

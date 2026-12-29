@@ -3,8 +3,9 @@
  * device's library) and what was used last. Files put in the user folders by hand show up when the window gets
  * the focus back.
  */
-import { PRESETS, PRESET_NAMES } from '../../audio/patch';
+import { PRESETS, PRESET_NAMES, currentPresetId } from '../../audio/patch';
 import { BUILTIN } from '../../audio/samples';
+import { INSTRUMENTS, INST_PREFIX } from '../../audio/instruments';
 import { listFiles } from './library';
 import { readPresetFile } from './presetFile';
 import { RECENT_SHOWN, loadRecent, saveRecent, used } from './recent';
@@ -19,7 +20,7 @@ export interface PresetEntry {
 }
 
 export interface SampleEntry {
-	/** The slot source that plays it: 'builtin:<name>' or 'lib:<file>'. */
+	/** The slot source that plays it: 'builtin:<name>', 'lib:<file>' or 'inst:<id>' (a multi-sample instrument). */
 	id: string;
 	name: string;
 }
@@ -28,7 +29,17 @@ const DEFAULT_TAGS: Record<string, string[]> = {
 	'Sine Synth': ['synth', 'soft'],
 	'Tri Synth': ['synth', 'soft'],
 	'Saw Synth': ['synth', 'bright'],
-	Piano: ['keys', 'sampled']
+	'Piano Simple': ['keys', 'sampled'],
+	// The multi-sample instruments' presets.
+	Bass: ['multi', 'bass'],
+	'E Piano': ['multi', 'keys'],
+	'Jazz Guitar': ['multi', 'guitar'],
+	'Nylon Bridge': ['multi', 'guitar'],
+	'Nylon Neck': ['multi', 'guitar'],
+	'Nylon Multi': ['multi', 'guitar'],
+	'Piano Soft': ['multi', 'keys'],
+	'Piano Hard': ['multi', 'keys'],
+	'Piano Multi': ['multi', 'keys']
 };
 
 export const defaultPresets: PresetEntry[] = PRESET_NAMES.map((name) => ({
@@ -38,9 +49,14 @@ export const defaultPresets: PresetEntry[] = PRESET_NAMES.map((name) => ({
 	patch: PRESETS[name]
 }));
 
-export const defaultSamples: SampleEntry[] = Object.entries(BUILTIN).map(([id, b]) => ({
-	id,
-	name: b.name
+export const defaultSamples: SampleEntry[] = Object.entries(BUILTIN)
+	.map(([id, b]) => ({ id, name: b.name }))
+	.sort(byName);
+
+/** The multi-sample instruments, in the order the script lists them. */
+export const instrumentSamples: SampleEntry[] = INSTRUMENTS.map((i) => ({
+	id: INST_PREFIX + i.id,
+	name: i.name
 }));
 
 export function sampleName(file: string): string {
@@ -50,11 +66,13 @@ export function sampleName(file: string): string {
 class Library {
 	presets = $state.raw<PresetEntry[]>([]);
 	samples = $state.raw<SampleEntry[]>([]);
-	recent = $state.raw(loadRecent());
+	recent = $state.raw(recentNow());
 	error = $state('');
 
 	recentPresets = $derived(pick(this.recent.presets, [...defaultPresets, ...this.presets]));
-	recentSamples = $derived(pick(this.recent.samples, [...defaultSamples, ...this.samples]));
+	recentSamples = $derived(
+		pick(this.recent.samples, [...defaultSamples, ...instrumentSamples, ...this.samples])
+	);
 
 	async refresh() {
 		try {
@@ -80,6 +98,12 @@ class Library {
 		this.recent = { ...this.recent, [kind]: used(this.recent[kind], id) };
 		saveRecent(this.recent);
 	}
+}
+
+/** What was used last, with presets renamed since as they are called now. */
+function recentNow() {
+	const r = loadRecent();
+	return { ...r, presets: [...new Set(r.presets.map(currentPresetId))] };
 }
 
 /** The last ones used that still exist, newest first. */

@@ -444,7 +444,7 @@ A Preset card sits at the top of the Synth Engine page, with two folders:
 - **Browser**, split into **Default** (ships with the app) and **User** (saved on this device).
 - **Recently used:** the last 10 presets used on this device.
 
-Save preset keeps the whole sound (both synths, envelopes, sample settings, effects) under a name with tags. Search looks through names and tags. The sampler has a Samples box with **User**, **Default** and **Recent** (last 10) folders. An audio file dropped on or loaded into the app is copied to User. "Browse in Finder / Explorer" opens the user folder.
+Save preset keeps the whole sound (both synths, envelopes, sample settings, effects) under a name with tags. Search looks through names and tags. The sampler has a Samples box with **User**, **Default**, **Instruments** (multi-sampled, see below) and **Recent** (last 10) folders. An audio file dropped on or loaded into the app is copied to User. "Browse in Finder / Explorer" opens the user folder.
 
 On disk, in the user's Music folder:
 
@@ -478,7 +478,7 @@ Below the sampler on the Synth Engine page, acting on the waveform synth and sam
 
 ### Instruments
 
-A song can have up to six instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound (a new one starts on Piano); meter, key and tempo are shared, so every part has the same measures.
+A song can have up to six instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound (a new one starts on Piano Simple); meter, key and tempo are shared, so every part has the same measures.
 
 - **Instrument tabs:** above Preset on the Synth Engine page, and under the toolbar in Notate and Tab. Click a tab to edit that instrument; click the current one's name to rename it; the swatch to its right picks one of 32 colours; × removes it (undoable); + Instrument adds one.
 - **Colour:** the instrument being edited colours the Synth Engine (its displays' traces, knobs and highlights), not the theme: the theme's primary colour stays. The first instrument is each theme's own trace colour (teal in Light, amber in Papyrus, cyan in Dark); the others are neon in the dark theme and the same hues, darker, in the light themes.
@@ -490,6 +490,33 @@ A song can have up to six instruments (parts). Each has its own notes, tuning, n
 ### Sample start
 
 Each sampler slot has a Start knob, from the sample's beginning (the default) to its end. The slot's waveform shows it as a line.
+
+### Multi-sample instruments
+
+A sampler slot can hold a multi-sampled instrument in place of one sample, as in Kontakt: different keys play
+different recordings, so a note never sounds far from where it was recorded. Instruments ship with the app and are
+loaded like samples, from the **Instruments** folder of the Samples box (click a slot number, or drag onto a slot).
+Their sources are long recordings of held notes, every half octave from C1 (MIDI 24) up, one every 8 s.
+
+- **Instruments:** Bass, E Piano, Jazz Guitar, Nylon Bridge, Nylon Neck, Piano Soft, Piano Hard, and two blends:
+  **Piano Multi** (Piano Soft and Piano Hard) and **Nylon Multi** (Nylon Bridge and Nylon Neck).
+- **Which recording plays:** the nearest one to the note (after Tune), shifted at most 3 semitones. A note halfway
+  between two takes the lower one, shifted up. Notes beyond either end stretch the end recording. A note keeps its
+  recording while it glides.
+- **The slot:** shows "Multi-sample" in the centre and the instrument's name, in place of the waveform. Vol and Tune
+  work as for a sample (Tune 0 plays in key). There is no Start knob and no Loop: the recordings are played whole.
+- **Blend** (the two Multi instruments, in place of Start): 0% plays only the first recording (Soft, Bridge), 100%
+  only the second (Hard, Neck), in between a mix of both. Changes notes already sounding. Default 50%.
+- **Filter, envelopes, voicing and level** are the sampler's, shared with the other slots, so an instrument can be
+  layered with samples or other instruments.
+- **Saved** with the song and in presets by name, like the built-in piano; nothing is copied.
+- **Presets:** one per instrument, named after it and tagged `multi`: the sampler alone, with the instrument in
+  slot 1. The grand-piano preset is called **Piano Simple** (was Piano) and is still the default sound.
+- **Memory:** an instrument is loaded when picked, not at launch, and once per app however many slots and
+  instruments (parts) use it. One recording takes about 15–45 MB once loaded; a blend takes two.
+- **Files:** `samples/instruments/` (one 16-bit FLAC per recording, and `instruments.json`), made by
+  `scripts/instruments.py` from the source recordings. The script trims each note's silence, corrects tuning (except
+  the pianos' stretch tuning), and lines up the two recordings of a blend.
 
 ## Guitar Pro interop
 

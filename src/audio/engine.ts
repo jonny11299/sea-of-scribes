@@ -1,5 +1,6 @@
 /**
- * The Synth Engine: a waveform synth and a three-slot sampler on Web Audio.
+ * The Synth Engine: a waveform synth and a three-slot sampler on Web Audio. A slot holds one sample, or a
+ * multi-sample instrument whose notes each play the nearest recorded note (two recordings mixed by Blend).
  *
  *   wave:    oscillator (← modulator) ┐        ┌→ filter (← filter env) → wet ┐
  *   sampler: slot 1 ─ slot 2 ─ slot 3 ┴→ mix ─┤                              ├→ amp env → velocity → synth level ┐
@@ -21,6 +22,7 @@
 import { audio } from './context';
 import type { DecodedSample } from './aiff';
 import { FxChain } from './fxChain';
+import { blendGains, zoneFor, type LoadedMulti } from './instruments';
 import {
 	ENV_CURVE,
 	ENV_OCTAVES,
@@ -203,6 +205,8 @@ class Voice {
 	readonly sources: AudioScheduledSourceNode[] = [];
 	readonly pitched: Pitched[] = [];
 	readonly slotGains: GainNode[] = [];
+	/** Per slot holding a two-recording instrument: each recording's gain (Blend). */
+	readonly layerGains: GainNode[][] = [];
 	osc?: OscillatorNode;
 	readonly mix: GainNode;
 	readonly filter: BiquadFilterNode;
@@ -263,6 +267,17 @@ class Voice {
 		this.sources.push(src);
 		this.nodes.push(src);
 		if (via) this.nodes.push(via);
+	}
+
+	/** A multi-sample slot: its recordings, each through its own gain, into the slot's gain. */
+	addLayered(out: GainNode, layers: { src: AudioScheduledSourceNode; gain: GainNode }[]) {
+		out.connect(this.mix);
+		this.nodes.push(out);
+		for (const { src, gain } of layers) {
+			src.connect(gain).connect(out);
+			this.sources.push(src);
+			this.nodes.push(src, gain);
+		}
 	}
 
 	addModulator(mod: Modulator) {
@@ -367,7 +382,7 @@ export class Engine {
 		sampler: { held: [], voice: null }
 	};
 	private lastKey: Record<SynthId, number | null> = { wave: null, sampler: null };
-	readonly samples: (LoadedSample | null)[] = [null, null, null];
+	readonly samples: (LoadedSample | LoadedMulti | null)[] = [null, null, null];
 
 	constructor(public patch: Patch) {}
 
@@ -442,6 +457,10 @@ export class Engine {
 				v.mod?.update(p.wave.mod, cents, glideTo);
 			}
 			v.slotGains.forEach((g, i) => glideTo(g.gain, p.sampler.slots[i]?.level ?? 0));
+			v.layerGains.forEach((gains, i) => {
+				const to = blendGains(gains.length, p.sampler.slots[i]?.blend ?? 0.5);
+				gains.forEach((g, l) => glideTo(g.gain, to[l]));
+			});
 		}
 	}
 
@@ -463,6 +482,11 @@ export class Engine {
 				? { start: s.loop.start / s.sampleRate, end: s.loop.end / s.sampleRate }
 				: undefined
 		};
+	}
+
+	/** Puts a loaded multi-sample instrument in a slot (null empties it). */
+	setMulti(slot: number, m: LoadedMulti | null) {
+		this.samples[slot] = m;
 	}
 
 	noteOn(key: number, vel: number, t?: number) {
@@ -610,6 +634,7 @@ export class Engine {
 			this.patch.sampler.slots.forEach((slot, i) => {
 				const loaded = this.samples[i];
 				if (!loaded || !slot.src) return;
+				if ('layers' in loaded) return this.multiVoice(v, i, loaded, startKey, t);
 				const rate = (k: number) => Math.pow(2, (k - SAMPLE_CENTER + slot.tune) / 12);
 				const src = new AudioBufferSourceNode(ctx, {
 					buffer: loaded.buffer,
@@ -631,6 +656,36 @@ export class Engine {
 		v.attack(t, true, s.amp, s.filter.env, this.modEnv(id));
 		this.voices.push(v);
 		return v;
+	}
+
+	/**
+	 * A multi-sample slot's part of a note: the recorded note nearest the pitch, from each recording, mixed by
+	 * Blend. It keeps that recorded note while the voice glides.
+	 */
+	private multiVoice(v: Voice, i: number, m: LoadedMulti, startKey: number, t: number) {
+		const ctx = this.ctx!;
+		const slot = this.patch.sampler.slots[i];
+		const z = zoneFor(
+			m.layers[0].zones.map((zone) => zone.root),
+			startKey + slot.tune
+		);
+		const out = new GainNode(ctx, { gain: slot.level });
+		const gains = blendGains(m.layers.length, slot.blend);
+		const layers = m.layers.map((layer, l) => {
+			const zone = layer.zones[z];
+			const rate = (k: number) =>
+				Math.pow(2, (k + slot.tune - zone.root) / 12 + zone.cents / 1200);
+			const src = new AudioBufferSourceNode(ctx, {
+				buffer: layer.buffer,
+				playbackRate: rate(startKey)
+			});
+			v.pitched.push({ param: src.playbackRate, value: rate });
+			src.start(t, zone.start, zone.length);
+			return { src, gain: new GainNode(ctx, { gain: gains[l] }) };
+		});
+		v.slotGains[i] = out;
+		if (layers.length > 1) v.layerGains[i] = layers.map((l) => l.gain);
+		v.addLayered(out, layers);
 	}
 
 	/** Makes room for one more voice of `synth`, cutting the oldest (released ones first). */

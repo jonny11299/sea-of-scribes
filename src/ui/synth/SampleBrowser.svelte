@@ -1,16 +1,20 @@
 <script lang="ts">
-	/** The sample folders: User (where dropped files are copied), Default (ships with the app) and Recent. */
+	/**
+	 * The sample folders: User (where dropped files are copied), Default (ships with the app), Instruments
+	 * (multi-sampled, ship with the app) and Recent.
+	 */
 	import { synth, importSample, loadLibrarySample } from './synth.svelte';
-	import { library, defaultSamples } from './library.svelte';
+	import { library, defaultSamples, instrumentSamples } from './library.svelte';
 	import { openFolder } from './library';
 	import { SAMPLE_DRAG } from './drag';
 	import { inElectron } from '../platform';
 	import { isMac } from '../state.svelte';
 
-	type Folder = 'user' | 'default' | 'recent';
+	type Folder = 'user' | 'default' | 'instruments' | 'recent';
 	const FOLDERS: { id: Folder; label: string }[] = [
 		{ id: 'user', label: 'User' },
 		{ id: 'default', label: 'Default' },
+		{ id: 'instruments', label: 'Instruments' },
 		{ id: 'recent', label: 'Recent' }
 	];
 	let folder = $state<Folder>('default');
@@ -18,11 +22,17 @@
 	let error = $state('');
 
 	const shown = $derived(
-		{ user: library.samples, default: defaultSamples, recent: library.recentSamples }[folder]
+		{
+			user: library.samples,
+			default: defaultSamples,
+			instruments: instrumentSamples,
+			recent: library.recentSamples
+		}[folder]
 	);
 	const EMPTY = {
 		user: 'Drop audio files here, or on a slot, to keep them',
 		default: '',
+		instruments: '',
 		recent: 'Nothing used yet'
 	};
 	const slots = $derived(synth.patch.sampler.slots);

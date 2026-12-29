@@ -71,31 +71,59 @@ describe('envelope linking', () => {
 });
 
 describe('presets', () => {
-	it('has the four presets, with linked envelopes equal', () => {
-		expect(Object.keys(PRESETS)).toEqual(['Sine Synth', 'Tri Synth', 'Saw Synth', 'Piano']);
+	it('has the synth presets, Piano Simple and one per instrument, with linked envelopes equal', () => {
+		expect(Object.keys(PRESETS)).toEqual([
+			'Sine Synth',
+			'Tri Synth',
+			'Saw Synth',
+			'Piano Simple',
+			'Bass',
+			'E Piano',
+			'Jazz Guitar',
+			'Nylon Bridge',
+			'Nylon Neck',
+			'Nylon Multi',
+			'Piano Soft',
+			'Piano Hard',
+			'Piano Multi'
+		]);
 		for (const make of Object.values(PRESETS)) {
 			const p = make();
 			expect(p.wave.amp).toEqual(p.sampler.amp);
 			expect(p.wave.filter.env).toEqual(p.sampler.filter.env);
 		}
-		const piano = PRESETS.Piano();
+		const piano = PRESETS['Piano Simple']();
 		expect(piano.wave.on).toBe(false);
 		expect(piano.sampler.slots[0].src).toBe('builtin:piano');
 	});
 	it('starts a song on the grand piano with a 3 ms release, loops off', () => {
 		const p = defaultPatch();
-		expect(p.preset).toBe('Piano');
+		expect(p.preset).toBe('Piano Simple');
 		expect(p.sampler.on).toBe(true);
 		expect(p.sampler.slots[0].src).toBe('builtin:piano');
 		expect(p.sampler.amp.r).toBe(3);
 		expect(p.wave.amp.r).toBe(3);
 		for (const make of Object.values(PRESETS)) {
 			const q = make();
-			expect(q.sampler.slots[0].src).toBe('builtin:piano');
+			// Slot 1 always holds a sound: the grand piano, or a preset's own instrument.
+			expect(q.sampler.slots[0].src).toMatch(/^(builtin:piano|inst:)/);
 			for (const slot of q.sampler.slots) expect(slot.loop).toBe(false);
 			expect(q.wave.amp.r).toBe(3);
 			expect(q.sampler.amp.r).toBe(3);
 		}
+	});
+	it('has a preset per multi-sample instrument: the sampler alone, the instrument in slot 1, tagged multi', async () => {
+		const { INSTRUMENTS } = await import('../src/audio/instruments');
+		const { defaultPresets } = await import('../src/ui/synth/library.svelte');
+		for (const inst of INSTRUMENTS) {
+			const p = PRESETS[inst.name]();
+			expect([p.preset, p.presetId]).toEqual([inst.name, `default:${inst.name}`]);
+			expect([p.wave.on, p.sampler.on]).toEqual([false, true]);
+			expect(p.sampler.slots.map((s) => s.src)).toEqual([`inst:${inst.id}`, null, null]);
+			expect(p.sampler.slots[0]).toMatchObject({ name: inst.name, tune: 0, blend: 0.5 });
+			expect(defaultPresets.find((x) => x.name === inst.name)?.tags).toContain('multi');
+		}
+		expect(defaultPresets.find((x) => x.name === 'Piano Simple')?.tags).not.toContain('multi');
 	});
 	it('gives the sampler its own voicing', () => {
 		const p = defaultPatch();
@@ -249,7 +277,14 @@ describe('preset files', () => {
 	});
 	it('know which preset an older song used', () => {
 		expect(migrate({ preset: 'Saw Synth' }).presetId).toBe('default:Saw Synth');
-		expect(migrate({}).presetId).toBe('default:Piano');
+		expect(migrate({}).presetId).toBe('default:Piano Simple');
+		// Songs from before the rename keep showing it as the preset in use.
+		const old = migrate({ preset: 'Piano', presetId: 'default:Piano' });
+		expect([old.preset, old.presetId]).toEqual(['Piano Simple', 'default:Piano Simple']);
+		expect(migrate({ preset: 'Piano' }).presetId).toBe('default:Piano Simple');
+		// A user's own preset called Piano stays theirs.
+		const own = migrate({ preset: 'Piano', presetId: 'user:Piano.json' });
+		expect([own.preset, own.presetId]).toEqual(['Piano', 'user:Piano.json']);
 	});
 	it('list what was used last first, once each', () => {
 		expect(used(['a', 'b', 'c'], 'c')).toEqual(['c', 'a', 'b']);
@@ -365,5 +400,82 @@ describe('score notes', () => {
 	it('collects every part, each note marked with its part', () => {
 		const notes = partNotes([on(0, 60), off(960, 60), on(480, 40, 1), off(960, 40, 1), on(0, 84, 2), off(100, 84, 2)], 960, 2);
 		expect(notes.map((n) => `${n.part}:${n.key}@${n.on}`)).toEqual(['0:60@0', '1:40@250']);
+	});
+});
+
+describe('multi-sample instruments', async () => {
+	const { INSTRUMENTS, instrumentFor, rootsOf, zoneFor, blendGains } = await import(
+		'../src/audio/instruments'
+	);
+	const catalogue = JSON.parse(readFileSync('samples/instruments/instruments.json', 'utf8'));
+	const roots = [24, 30, 36, 42, 48];
+
+	it('plays the nearest recorded note', () => {
+		expect(zoneFor(roots, 24)).toBe(0);
+		expect(zoneFor(roots, 25)).toBe(0);
+		expect(zoneFor(roots, 26)).toBe(0);
+		expect(zoneFor(roots, 28)).toBe(1); // 2 below F#
+		expect(zoneFor(roots, 43)).toBe(3); // G above F#: F# shifted up a half step
+		expect(zoneFor(roots, 48)).toBe(4);
+	});
+	it('takes the lower note halfway between two, and stretches the ends', () => {
+		expect(zoneFor(roots, 27)).toBe(0); // D#: 3 above C, 3 below F#
+		expect(zoneFor(roots, 33)).toBe(1); // A: 3 above F#, 3 below C
+		expect(zoneFor(roots, 0)).toBe(0);
+		expect(zoneFor(roots, 127)).toBe(4);
+	});
+	it('blends two recordings with a straight crossfade, and one at full level', () => {
+		expect(blendGains(1, 0.3)).toEqual([1]);
+		expect(blendGains(2, 0)).toEqual([1, 0]);
+		expect(blendGains(2, 1)).toEqual([0, 1]);
+		expect(blendGains(2, 0.25)).toEqual([0.75, 0.25]);
+		expect(blendGains(2, 7)).toEqual([0, 1]);
+	});
+	it('ships nine instruments, every recording a ladder of half octaves from C1', () => {
+		expect(INSTRUMENTS.map((i) => i.name)).toEqual([
+			'Bass',
+			'E Piano',
+			'Jazz Guitar',
+			'Nylon Bridge',
+			'Nylon Neck',
+			'Nylon Multi',
+			'Piano Soft',
+			'Piano Hard',
+			'Piano Multi'
+		]);
+		for (const [id, rec] of Object.entries(catalogue.recordings) as [string, any][]) {
+			rec.zones.forEach((z: any, i: number) => {
+				expect(z.root, id).toBe(24 + 6 * i);
+				expect(z.length, id).toBeGreaterThan(0.5);
+				expect(z.length, id).toBeLessThanOrEqual(8);
+				expect(Math.abs(z.cents), id).toBeLessThan(25);
+			});
+			for (let i = 1; i < rec.zones.length; i++)
+				expect(rec.zones[i].start, id).toBeGreaterThan(rec.zones[i - 1].start + rec.zones[i - 1].length);
+		}
+		expect(catalogue.recordings['nylon-bridge'].zones).toHaveLength(15); // the stray first 32 s are gone
+		expect(catalogue.recordings.bass.zones).toHaveLength(7);
+	});
+	it('blends pairs whose recordings have the same notes and lengths', () => {
+		const pairs = INSTRUMENTS.filter((i) => i.layers.length === 2);
+		expect(pairs.map((i) => [i.id, i.blend])).toEqual([
+			['nylon-multi', ['Bridge', 'Neck']],
+			['piano-multi', ['Soft', 'Hard']]
+		]);
+		for (const p of pairs) {
+			const [a, b] = p.layers.map((l) => catalogue.recordings[l].zones);
+			expect(b.map((z: any) => z.length)).toEqual(a.map((z: any) => z.length));
+		}
+	});
+	it('finds instruments by slot source', () => {
+		expect(instrumentFor('inst:piano-multi')?.name).toBe('Piano Multi');
+		expect(instrumentFor('builtin:piano')).toBeUndefined();
+		expect(instrumentFor('inst:nope')).toBeUndefined();
+		expect(rootsOf(instrumentFor('inst:bass')!)).toEqual([24, 30, 36, 42, 48, 54, 60]);
+	});
+	it('gives older songs a Blend of 50%', () => {
+		const old = JSON.parse(JSON.stringify(defaultPatch()));
+		delete old.sampler.slots[1].blend;
+		expect(migrate(old).sampler.slots[1].blend).toBe(0.5);
 	});
 });

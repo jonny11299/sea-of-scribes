@@ -185,7 +185,7 @@ try {
 		assert.equal(await preset(), 'Saw Synth');
 		await tab('Guitar').click();
 		await settle();
-		assert.equal(await preset(), 'Piano');
+		assert.equal(await preset(), 'Piano Simple');
 		await page.getByRole('button', { name: 'Notate', exact: true }).click();
 	});
 

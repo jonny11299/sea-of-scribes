@@ -28,7 +28,8 @@ assert.ok(
 	(await top(card)) < (await top(page.getByRole('heading', { name: 'Synth Engine' }))),
 	'presets come first'
 );
-assert.deepEqual(await names(), ['Sine Synth', 'Tri Synth', 'Saw Synth', 'Piano']);
+assert.deepEqual((await names()).slice(0, 5), ['Sine Synth', 'Tri Synth', 'Saw Synth', 'Piano Simple', 'Bass']);
+assert.equal((await names()).length, 13, 'a preset per multi-sample instrument');
 
 // ---- a sound with its own sample, saved ----
 await list.getByRole('button', { name: 'Saw Synth' }).click();
@@ -61,7 +62,7 @@ assert.deepEqual(await names(), ['My Lead c b']);
 assert.equal((await card.locator('.current').textContent()).trim(), 'My Lead c b');
 
 await folder('Default');
-await list.getByRole('button', { name: 'Piano' }).click();
+await list.getByRole('button', { name: /^Piano Simple/ }).click();
 assert.equal(
 	await page.getByRole('button', { name: 'Pedal on' }).getAttribute('aria-pressed'),
 	'false'
@@ -96,7 +97,7 @@ assert.equal((await names()).length, 1, 'the same name replaces');
 
 // ---- recently used: newest first, ten at most ----
 await folder('Recently used');
-assert.deepEqual((await names()).slice(0, 3), ['my lead C B', 'Piano', 'Saw Synth']);
+assert.deepEqual((await names()).slice(0, 3), ['my lead C B', 'Piano Simple', 'Saw Synth']);
 for (let i = 1; i <= 10; i++) {
 	await card.getByRole('button', { name: 'Save preset' }).click();
 	await form.getByLabel('Name').fill(`Many ${i}`);
@@ -114,7 +115,9 @@ assert.deepEqual(
 const samples = page.getByRole('group', { name: 'Samples', exact: true });
 const sampleNames = () => samples.locator('li .name').allTextContents();
 const inFolder = (name) => samples.getByRole('button', { name, exact: true }).click();
-assert.deepEqual(await sampleNames(), ['GrandPiano C3 f']);
+assert.deepEqual(await sampleNames(), ['Bowed Guitar Db3', 'Bowed Guitar Eb3', 'GrandPiano C3 f']);
+await inFolder('Instruments');
+assert.deepEqual((await sampleNames()).slice(-3), ['Piano Soft', 'Piano Hard', 'Piano Multi']);
 await inFolder('User');
 assert.deepEqual(await sampleNames(), ['tone A3'], 'the loaded file was copied');
 const load = (i, name, step) =>
@@ -134,10 +137,12 @@ await page.waitForFunction(() =>
 	document.querySelector('.slots .name')?.textContent.includes('tone A3 2')
 );
 await inFolder('Default');
-await samples.locator('li').first().dragTo(slot(2).locator('.wave'));
-await page.waitForFunction(() =>
-	document.querySelectorAll('.slots .name')[2]?.textContent.includes('GrandPiano')
-);
+await samples.locator('li', { hasText: 'GrandPiano' }).dragTo(slot(2).locator('.wave'));
+// Its name shows at once; its length once it has loaded (until then, the last sample's).
+await page.waitForFunction(() => {
+	const name = document.querySelectorAll('.slots .name')[2]?.textContent ?? '';
+	return name.includes('GrandPiano') && !name.includes('· 1.0 s');
+});
 await inFolder('Recent');
 assert.deepEqual((await sampleNames()).slice(0, 2), ['GrandPiano C3 f', 'tone A3 2']);
 // Dropped on the panel: kept, without touching a slot. Something that isn't audio is refused.

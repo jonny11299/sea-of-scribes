@@ -10,6 +10,7 @@ import { Engine } from '../../audio/engine';
 import { Playback } from '../../audio/playback';
 import { peaks, rootFromName, type DecodedSample } from '../../audio/aiff';
 import { BUILTIN, decode, loadSource, forget, userFile, storeUserFile } from '../../audio/samples';
+import { instrumentFor, keepInstruments, loadInstrument } from '../../audio/instruments';
 import {
 	defaultPatch,
 	migrate,
@@ -234,6 +235,11 @@ function show(ps: PartSound, i: number, s: DecodedSample | null) {
 	info.hasLoop = !!s?.loop;
 }
 
+/** Frees the multi-sample instruments no slot of any instrument (part) uses any more. */
+function dropUnusedInstruments() {
+	keepInstruments([...sounds.values(), first].flatMap((s) => s.patch.sampler.slots.map((x) => x.src)));
+}
+
 /** (Re)loads a slot's audio from its source. */
 export async function refreshSlot(i: number, ps: PartSound = cur()) {
 	const { src } = ps.patch.sampler.slots[i];
@@ -241,7 +247,22 @@ export async function refreshSlot(i: number, ps: PartSound = cur()) {
 	const load = ++ps.loads[i];
 	info.error = '';
 	info.loading = !!src;
+	dropUnusedInstruments();
 	if (!src) return show(ps, i, null);
+	const inst = instrumentFor(src);
+	if (inst || src.startsWith('inst:')) {
+		show(ps, i, null);
+		try {
+			if (!inst) throw new Error('Instrument missing');
+			const m = await loadInstrument(inst);
+			if (load === ps.loads[i]) ps.engine.setMulti(i, m);
+		} catch (e) {
+			if (load === ps.loads[i]) info.error = e instanceof Error ? e.message : String(e);
+		} finally {
+			if (load === ps.loads[i]) info.loading = false;
+		}
+		return;
+	}
 	try {
 		const s = await readSource(src);
 		if (load !== ps.loads[i]) return;
@@ -262,9 +283,11 @@ function fillSlot(i: number, src: string, name: string) {
 	void forget(slot.src !== src ? slot.src : null);
 	slot.src = src;
 	slot.name = name;
-	slot.tune = tuneForRoot(rootFromName(name)); // a note in the file name puts it in key
+	// A note in the file name puts it in key; an instrument is in key as it is.
+	slot.tune = instrumentFor(src) ? 0 : tuneForRoot(rootFromName(name));
 	slot.start = 0;
 	slot.loop = false; // the file's loop is offered, not switched on
+	slot.blend = 0.5;
 	synth.patch.sampler.on = true;
 	changed();
 	if (!src.startsWith('user:')) library.used('samples', src);
@@ -272,7 +295,8 @@ function fillSlot(i: number, src: string, name: string) {
 
 /** Loads a sample from the library, by its id. */
 export async function loadLibrarySample(i: number, id: string) {
-	const name = BUILTIN[id]?.name ?? sampleName(id.slice(LIB_PREFIX.length));
+	const name =
+		BUILTIN[id]?.name ?? instrumentFor(id)?.name ?? sampleName(id.slice(LIB_PREFIX.length));
 	fillSlot(i, id, name);
 	await refreshSlot(i);
 }

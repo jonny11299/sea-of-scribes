@@ -8,6 +8,7 @@
  */
 
 import { defaultFx, migrateFx, type Fx } from './fx';
+import { INSTRUMENTS, INST_PREFIX } from './instruments';
 
 export type Wave = 'sine' | 'triangle' | 'sawtooth' | 'square';
 export type FilterType = 'lowpass' | 'highpass' | 'bandpass';
@@ -79,7 +80,10 @@ export interface WaveSynth extends Voicing {
 }
 
 export interface SampleSlot {
-	/** Where the sample comes from: 'builtin:piano', 'user:<slot>' (kept in IndexedDB), or null when empty. */
+	/**
+	 * Where the sample comes from: 'builtin:piano', 'user:<slot>' (kept in IndexedDB), a multi-sample instrument
+	 * 'inst:<id>' (see instruments.ts), or null when empty.
+	 */
 	src: string | null;
 	name: string;
 	level: number;
@@ -89,6 +93,8 @@ export interface SampleSlot {
 	start: number;
 	/** Play the file's sustain loop while the note is held. */
 	loop: boolean;
+	/** Instruments with two recordings: 0 plays only the first, 1 only the second. */
+	blend: number;
 }
 
 export interface Sampler extends Voicing {
@@ -229,7 +235,7 @@ function modulator(): Mod {
 }
 
 function emptySlot(): SampleSlot {
-	return { src: null, name: '', level: 0.8, tune: 0, start: 0, loop: false };
+	return { src: null, name: '', level: 0.8, tune: 0, start: 0, loop: false, blend: 0.5 };
 }
 
 export function pianoSlot(): SampleSlot {
@@ -239,7 +245,8 @@ export function pianoSlot(): SampleSlot {
 		level: 0.9,
 		tune: 0,
 		start: 0,
-		loop: false
+		loop: false,
+		blend: 0.5
 	};
 }
 
@@ -257,12 +264,16 @@ export function tuneForRoot(root: number | undefined): number {
 	return Math.max(-TUNE_RANGE, Math.min(TUNE_RANGE, SAMPLE_CENTER - root));
 }
 
+/** The default sound: the grand piano sample. Called "Piano" until the multi-sample presets came. */
+const PIANO_SIMPLE = 'Piano Simple';
+const OLD_PIANO = 'Piano';
+
 const voicing = (): Voicing => ({ voices: 8, mono: false, legato: false, glide: TIME_MIN });
 
 function base(): Patch {
 	return {
-		preset: 'Piano',
-		presetId: 'default:Piano',
+		preset: PIANO_SIMPLE,
+		presetId: `default:${PIANO_SIMPLE}`,
 		edited: false,
 		engine: 'synth',
 		master: 0.8,
@@ -329,30 +340,57 @@ export const PRESETS: Record<string, () => Patch> = {
 			},
 			env(3, 600, 0.7, DEFAULT_RELEASE)
 		),
-	Piano: () => {
-		const p = base();
-		p.preset = 'Piano';
-		p.wave.on = false;
-		p.sampler.on = true;
-		// The recording decays by itself: hold it at full level, stop it on release.
-		p.sampler.amp = env(1, 5000, 1, DEFAULT_RELEASE);
-		p.wave.amp = { ...p.sampler.amp };
-		return p;
-	}
+	[PIANO_SIMPLE]: () => sampled(PIANO_SIMPLE),
+	// One per multi-sample instrument, named after it, with the instrument in slot 1.
+	...Object.fromEntries(
+		INSTRUMENTS.map((inst) => [
+			inst.name,
+			() => {
+				const p = sampled(inst.name);
+				p.sampler.slots[0] = {
+					...emptySlot(),
+					src: INST_PREFIX + inst.id,
+					name: inst.name,
+					level: 0.9
+				};
+				return p;
+			}
+		])
+	)
 };
+
+/** The sampler alone. Recordings decay by themselves: held at full level, stopped on release. */
+function sampled(name: string): Patch {
+	const p = base();
+	p.preset = name;
+	p.presetId = `default:${name}`;
+	p.wave.on = false;
+	p.sampler.on = true;
+	p.sampler.amp = env(1, 5000, 1, DEFAULT_RELEASE);
+	p.wave.amp = { ...p.sampler.amp };
+	return p;
+}
 
 export const PRESET_NAMES = Object.keys(PRESETS);
 
 /** What a new song sounds like: the grand piano. */
 export function defaultPatch(): Patch {
-	return PRESETS.Piano();
+	return PRESETS[PIANO_SIMPLE]();
+}
+
+/** A preset id from before "Piano" became "Piano Simple", as it is now. */
+export function currentPresetId(id: string): string {
+	return id === `default:${OLD_PIANO}` ? `default:${PIANO_SIMPLE}` : id;
 }
 
 /** A saved patch from an older version: fills in anything missing. */
 export function migrate(raw: unknown): Patch {
 	const d = defaultPatch();
 	if (!raw || typeof raw !== 'object') return d;
-	const r = raw as Partial<Patch>;
+	const r = { ...(raw as Partial<Patch>) };
+	if (r.preset === OLD_PIANO && (r.presetId ?? `default:${OLD_PIANO}`) === `default:${OLD_PIANO}`)
+		r.preset = PIANO_SIMPLE;
+	if (r.presetId) r.presetId = currentPresetId(r.presetId);
 	const slots = Array.from({ length: 3 }, (_, i) => {
 		const { root, ...slot } = {
 			...d.sampler.slots[i],
