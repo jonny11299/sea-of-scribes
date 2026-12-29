@@ -91,7 +91,8 @@
 		<h2>Appearance</h2>
 		<div class="themes">
 			{#each [['light', 'Light'], ['dark', 'Dark (night)'], ['papyrus', 'Papyrus']] as [id, label] (id)}
-				<button aria-pressed={app.settings.theme === id} onclick={() => setTheme(id as Theme)} class="styled">{label}</button>
+				<!-- Each card is painted in its own theme: data-theme swaps the variables inside it. -->
+				<button aria-pressed={app.settings.theme === id} onclick={() => setTheme(id as Theme)} class="theme styled" data-theme={id}>{label}</button>
 			{/each}
 		</div>
 		<label class="row"><span>Show additive time signatures (8+7+8/16)</span><input type="checkbox" bind:checked={app.settings.showAdditiveTime} onchange={saveSettings} /></label>
@@ -200,10 +201,37 @@
 		gap: var(--space-l);
 		align-content: start;
 	}
+	/* Each section is a card with two corner flourishes (design/VISUAL.md §0). */
 	section {
+		position: relative;
 		display: grid;
 		gap: var(--space-2xs);
 		align-content: start;
+		padding: var(--space-s) var(--space-s) var(--space-s) calc(var(--space-s) + var(--space-3xs));
+		border: var(--hair) solid var(--orn-line);
+		border-radius: 6px;
+		background: color-mix(in srgb, var(--surface) 70%, transparent);
+	}
+	section::before {
+		content: '';
+		position: absolute;
+		inset: var(--space-3xs);
+		pointer-events: none;
+		background: var(--orn);
+		opacity: 0.8;
+		mask:
+			url('../assets/art/corner-tl.svg') top left / var(--space-l) var(--space-l) no-repeat,
+			url('../assets/art/corner-br.svg') bottom right / var(--space-l) var(--space-l) no-repeat;
+	}
+	/* Headings end in a rule with the fleuron, in place of the ❦ every other heading has. */
+	h2::after {
+		content: '';
+		height: 0.8em;
+		align-self: center;
+		background: var(--orn);
+		mask:
+			url('../assets/art/fleuron.svg') right center / 3.6em 0.9em no-repeat,
+			linear-gradient(90deg, #000, #000 70%, transparent) left center / calc(100% - 4em) var(--hair) no-repeat;
 	}
 	.logger,
 	.wide,
@@ -232,20 +260,73 @@
 	}
 	.themes {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--space-2xs);
+	}
+	/* Theme picker: small preview cards, each in its own theme's colours and ornament ink. */
+	.theme {
+		position: relative;
+		display: grid;
+		place-items: end start;
+		width: 6.6em;
+		height: 4.6em;
+		padding: 0.4em 0.55em;
+		/* --orn-line is computed on the root, so it would carry the page's ink, not this card's theme. */
+		border: var(--hair) solid color-mix(in srgb, var(--orn) 55%, transparent);
+		border-radius: 6px;
+		color: var(--heading);
+		background: var(--sheet);
+		font-size: calc(var(--step--1) * var(--font-scale));
+		overflow: hidden;
+	}
+	.theme:hover {
+		background: var(--sheet);
+		border-color: var(--orn);
+	}
+	.theme::before {
+		content: '';
+		position: absolute;
+		inset: 5px;
+		background: var(--orn);
+		mask:
+			url('../assets/art/corner-tl.svg') top left / 1.75em 1.75em no-repeat,
+			url('../assets/art/corner-tr.svg') top right / 1.75em 1.75em no-repeat;
+	}
+	.theme[aria-pressed='true'] {
+		color: var(--heading);
+		background: var(--sheet);
+		border-color: var(--orn);
+		box-shadow:
+			0 0 0 2px var(--bg),
+			0 0 0 3px var(--orn);
+	}
+	/* The chosen one also says so in shape, not only in colour: an ivy leaf between the top corners. */
+	.theme[aria-pressed='true']::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 0.5em;
+		width: 1em;
+		height: 1em;
+		translate: -50% 0;
+		background: var(--orn-soft);
+		mask: url('../assets/art/ivy.svg') center / contain no-repeat;
 	}
 	.open {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		/* Three across when there's room, two when the card is narrow (the card's padding takes some). */
+		grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
 		gap: var(--space-2xs);
 	}
 	.open label {
+		white-space: nowrap;
 		display: flex;
 		gap: var(--space-3xs);
 		align-items: center;
 	}
 	.open input {
-		width: 8ch;
+		width: 7ch;
+		padding-inline: var(--space-3xs);
 	}
 	p {
 		margin: 0;

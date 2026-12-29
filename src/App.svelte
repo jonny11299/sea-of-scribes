@@ -201,9 +201,10 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-2xs);
-		padding: var(--space-3xs) var(--space-s-l);
+		padding: var(--space-3xs) var(--space-s-l) 0;
 		background: var(--surface);
-		border-bottom: var(--hair) solid var(--border);
+		border-bottom: var(--hair) solid var(--orn-line);
+		--ribbon-under: var(--surface);
 	}
 	.view {
 		display: flex;
@@ -227,10 +228,51 @@
 		grid-template-rows: minmax(0, 1fr);
 	}
 	.score {
+		position: relative;
 		min-width: 0;
 		min-height: 0;
 		/* Score sizing follows the container, so opening a panel rescales it (container query units). */
 		container-type: inline-size;
+	}
+	/* A vine climbing each side gutter (design/VISUAL.md §0). Only on the score tabs, and only when the gutters really
+	   exist: ScoreView widens them above about 1250px of score width. One static image per theme and side. Hidden with
+	   the score (.behind) because visibility inherits. */
+	.score::before,
+	.score::after {
+		content: '';
+		position: absolute;
+		bottom: 6px;
+		width: 56px;
+		height: min(66%, 400px);
+		pointer-events: none;
+		z-index: 1;
+		opacity: 0.8;
+		background: url('./assets/art/vine-l-light.svg') bottom center / contain no-repeat;
+	}
+	.score::before {
+		left: 2px;
+	}
+	.score::after {
+		right: 14px; /* clear of the scrollbar */
+		background-image: url('./assets/art/vine-r-light.svg');
+	}
+	:global([data-theme='papyrus']) .score::before {
+		background-image: url('./assets/art/vine-l-papyrus.svg');
+	}
+	:global([data-theme='papyrus']) .score::after {
+		background-image: url('./assets/art/vine-r-papyrus.svg');
+	}
+	:global([data-theme='dark']) .score::before {
+		background-image: url('./assets/art/vine-l-dark.svg');
+	}
+	:global([data-theme='dark']) .score::after {
+		background-image: url('./assets/art/vine-r-dark.svg');
+	}
+	@container (max-width: 1250px) {
+		.score::before,
+		.score::after {
+			display: none;
+		}
 	}
 	.behind {
 		visibility: hidden;
@@ -244,7 +286,7 @@
 	.side {
 		display: grid;
 		grid-template-columns: auto auto;
-		border-left: var(--line) solid var(--border);
+		border-left: var(--hair) solid var(--orn-line);
 		background: var(--surface);
 		min-height: 0;
 	}
@@ -254,9 +296,27 @@
 		gap: var(--space-3xs);
 		padding: var(--space-2xs) var(--space-3xs);
 	}
+	/* Side tabs: ribbons with a rounded tail and an ivy leaf above the name. */
 	.toggles button {
+		position: relative;
 		writing-mode: vertical-rl;
-		padding: var(--space-2xs) var(--space-3xs);
+		padding: 1.9em var(--space-3xs) var(--space-2xs);
+		border: var(--hair) solid var(--orn-line);
+		border-radius: 0 0 999px 999px;
+	}
+	.toggles button::before {
+		content: '';
+		position: absolute;
+		top: 0.45em;
+		left: 50%;
+		width: 0.9em;
+		height: 0.9em;
+		translate: -50% 0;
+		background: var(--orn);
+		mask: url('./assets/art/ivy.svg') center / contain no-repeat;
+	}
+	.toggles button[aria-pressed='true']::before {
+		background: var(--bg);
 	}
 	.panels {
 		width: clamp(16rem, 24vw, 26rem);

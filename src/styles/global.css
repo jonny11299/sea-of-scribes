@@ -44,14 +44,16 @@
 	--grid-gutter: var(--space-s-l);
 }
 
-:root {
-	/* Light */
-	--bg: #ffffff;
-	--surface: #dddddd;
-	--border: #000000;
+/* Light is the default; it also applies to anything marked data-theme="light" (Settings' theme preview cards). */
+:root,
+[data-theme='light'] {
+	/* Light ("Wisteria morning", design/VISUAL.md §4.2): warm cream instead of white, teal primary. */
+	--bg: #f7f2e8;
+	--surface: #fbf8f1;
+	--border: #6d7480;
 	--border-radius: 0;
 
-	--primary: #18d8fc;
+	--primary: #4b6870;
 	--secondary: #fff5af;
 	--accent: #386399;
 	--bad: #f61828;
@@ -63,25 +65,38 @@
 	--a: #004444;
 	--a-visited: #440044;
 
-	--font-display: 'Papyrus', 'Metamorphous', serif;
+	--font-display: 'MedievalSharp', 'Metamorphous', serif;
 	--font-ui: 'SF Mono', 'Geist Mono', 'Roboto Mono Variable', ui-monospace, monospace;
 	--font-scale: 1;
 
 	/* Scroll: the sheet the score sits on, its aged edges, the rollers, and headings. */
-	--sheet: #fffdf6;
-	--sheet-edge: #d9cba6;
-	--rod: #8a6a3c;
-	--heading: #5a3b12;
+	--sheet: #fffdf8;
+	--sheet-edge: #e6dccb;
+	--rod: #b9a98a;
+	--heading: #3f5f73;
 
-	/* Synth Engine displays: dark screens with a glowing trace, in every theme. */
-	--glow: #18d8fc;
-	--glow-theme: #18d8fc;
-	--screen: #0b0f14;
-	--screen-edge: #000000;
-	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
-	--screen-text: #c8d3dc;
-	--screen-shadow: rgb(0 0 0 / 0.6);
-	--dot: #ffffff;
+	/*
+	 * Ornaments (corners, rules, fleurons, sprigs; src/assets/art) are one-colour SVG masks painted in --orn, with
+	 * --orn-soft as a second ink and --orn-line for hairlines. The margin vines bake these inks in (one file per theme).
+	 */
+	--orn: #4f6b7d;
+	--orn-soft: #8f7fb8;
+	--orn-line: color-mix(in srgb, var(--orn) 55%, transparent);
+
+	/*
+	 * Synth Engine displays follow the theme: light screens with a dark trace here and in Papyrus, dark screens with a
+	 * glowing trace in Dark. Traces are at least 3 : 1 against their screen. --halo is 1 where traces glow (Dark) and
+	 * 0 where a glow on paper would only blur them.
+	 */
+	--glow: #0b7f9c;
+	--glow-theme: #0b7f9c;
+	--screen: #ffffff;
+	--screen-edge: #c9c3b6;
+	--screen-grid: color-mix(in srgb, var(--glow) 16%, transparent);
+	--screen-text: #4a4f57;
+	--screen-shadow: rgb(60 50 40 / 0.07);
+	--dot: #2b2f36;
+	--halo: 0;
 	--knob-track: color-mix(in srgb, var(--text) 22%, transparent);
 	--knob-cap: var(--bg);
 	--key-white: #eeeeee;
@@ -91,15 +106,16 @@
 	--check-bg: #ffffff;
 	--check-border: #555555;
 
-	/* Effects: one colour each, grey while off. The EQ's trace is near-black here, so its screen is pale. */
-	--fx-pedal: #ff3b3b;
-	--fx-saturator: #ff9326;
+	/* Effects: one colour each, grey while off. The EQ's own screen variables matter only in Dark, where its trace
+	   is off-white; in the light themes every screen is pale already. */
+	--fx-pedal: #d62f2f;
+	--fx-saturator: #c8650a;
 	--fx-eq: #1c1c1e;
 	--fx-off: #8b8b8b;
-	--fx-eq-screen: #f4f4f4;
-	--fx-eq-screen-edge: #000000;
+	--fx-eq-screen: var(--screen);
+	--fx-eq-screen-edge: var(--screen-edge);
 	--fx-eq-screen-text: #3a3a3a;
-	--fx-eq-screen-shadow: rgb(0 0 0 / 0.12);
+	--fx-eq-screen-shadow: var(--screen-shadow);
 
 	/* Hairline widths are not spacing; they stay fixed. */
 	--line: 2px;
@@ -108,7 +124,7 @@
 	/*
 	 * Instrument colours. Each instrument (part) has one, and the one being edited colours the Synth Engine (its
 	 * --glow; App.svelte). The first is each theme's own glow. The others are neon in the dark theme and the same
-	 * hues mixed darker in the light ones, so they read on a pale page; the displays' screens are dark in every theme.
+	 * hues mixed darker in the light ones, so they read on a pale page and on the pale screens there.
 	 */
 	--neon-1: #18d8fc;
 	--neon-2: #ff3ec8;
@@ -177,9 +193,10 @@
 }
 
 [data-theme='dark'] {
-	--bg: #000000;
-	--surface: #131318;
-	--border: #777777;
+	/* "Night garden" (design/VISUAL.md §4.3): warm near-black, not pure black. */
+	--bg: #141113;
+	--surface: #1b1719;
+	--border: #6e6457;
 	--primary: #f4e99f;
 
 	--text: #ffffff;
@@ -191,8 +208,17 @@
 	--heading: #f4e99f;
 	--a-visited: #dd00dd;
 
+	--orn: #c2a35e;
+	--orn-soft: #b98e93;
+
+	/* Dark screens with a glowing trace. */
 	--glow: #4cd3ff;
 	--glow-theme: #4cd3ff;
+	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
+	--screen-text: #c8d3dc;
+	--screen-shadow: rgb(0 0 0 / 0.6);
+	--dot: #ffffff;
+	--halo: 1;
 	/* Instrument colours at full neon. */
 	--inst-2: var(--neon-2);
 	--inst-3: var(--neon-3);
@@ -265,15 +291,20 @@
 	--heading: #7a2e1c;
 	--a-visited: #386399;
 
-	--font-display: 'MedievalSharp', serif;
 	--font-scale: 1.1;
 
-	--glow: #f2b04b;
-	--glow-theme: #f2b04b;
-	--screen: #1c130a;
-	--screen-edge: #814718;
-	--screen-text: #e9d9b4;
-	--dot: #fff4d6;
+	--orn: #5f6f45;
+	--orn-soft: #a8843f;
+
+	/* Pale parchment screens with a dark amber trace. */
+	--glow: #9a5a10;
+	--glow-theme: #9a5a10;
+	--screen: #fcf7e8;
+	--screen-edge: #c9a566;
+	--screen-grid: color-mix(in srgb, var(--glow) 18%, transparent);
+	--screen-text: #5b4c38;
+	--screen-shadow: rgb(54 46 35 / 0.1);
+	--dot: #362e23;
 	--key-white: #f9f4ce;
 	--key-black: #362e23;
 
@@ -281,13 +312,10 @@
 	--check-border: #814718;
 
 	--fx-pedal: #d8321f;
-	--fx-saturator: #e07b12;
+	--fx-saturator: #b2600c;
 	--fx-eq: #2a2219;
 	--fx-off: #9a8e76;
-	--fx-eq-screen: #fbf3d9;
-	--fx-eq-screen-edge: #814718;
 	--fx-eq-screen-text: #5b4c38;
-	--fx-eq-screen-shadow: rgb(54 46 35 / 0.15);
 }
 
 *,

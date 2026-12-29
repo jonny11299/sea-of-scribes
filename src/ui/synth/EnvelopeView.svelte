@@ -341,7 +341,9 @@
 		stroke: var(--glow);
 		stroke-width: 2;
 		stroke-linejoin: round;
-		filter: drop-shadow(0 0 3px var(--glow));
+		filter: drop-shadow(
+			0 0 3px color-mix(in srgb, var(--glow) calc(var(--halo) * 100%), transparent)
+		);
 	}
 	.handle {
 		fill: var(--screen);
@@ -355,7 +357,10 @@
 	}
 	.dot {
 		fill: var(--dot);
-		filter: drop-shadow(0 0 4px var(--glow)) drop-shadow(0 0 2px var(--dot));
+		filter: drop-shadow(
+				0 0 4px color-mix(in srgb, var(--glow) calc(var(--halo) * 100%), transparent)
+			)
+			drop-shadow(0 0 2px color-mix(in srgb, var(--dot) calc(var(--halo) * 100%), transparent));
 	}
 	.playline {
 		stroke: var(--glow);

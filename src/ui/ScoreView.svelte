@@ -632,11 +632,48 @@
 		height: 100%;
 		overflow: auto;
 		background: var(--bg);
+		/* Wide windows widen the gutters beside the sheet, where App.svelte's margin vines grow. */
+		padding-inline: clamp(0px, (100cqw - 1100px) / 6, var(--space-xl));
 	}
+	/* The padding leaves room for the corner flourishes, so they never touch the music. */
 	.sheet {
+		position: relative;
 		margin: var(--space-s) var(--space-s-l);
-		padding: var(--space-m) var(--space-s-m);
+		padding: var(--space-xl);
 		min-height: calc(100% - 2 * var(--space-s));
+	}
+	/* Corner flourishes (design/VISUAL.md §0): one static mask in the theme's ornament ink. */
+	.sheet::before {
+		content: '';
+		position: absolute;
+		inset: var(--space-2xs);
+		pointer-events: none;
+		background: var(--orn);
+		opacity: 0.85;
+		mask:
+			url('../assets/art/corner-tl.svg') top left / var(--space-2xl) var(--space-2xl) no-repeat,
+			url('../assets/art/corner-tr.svg') top right / var(--space-2xl) var(--space-2xl) no-repeat,
+			url('../assets/art/corner-bl.svg') bottom left / var(--space-2xl) var(--space-2xl) no-repeat,
+			url('../assets/art/corner-br.svg') bottom right / var(--space-2xl) var(--space-2xl) no-repeat;
+	}
+	/* Turned wooden ends on both rollers. */
+	.sheet::after {
+		--knob: radial-gradient(
+			circle at 40% 35%,
+			color-mix(in srgb, var(--rod) 55%, white),
+			var(--rod) 45%,
+			color-mix(in srgb, var(--rod) 50%, black) 75%,
+			transparent 78%
+		);
+		content: '';
+		position: absolute;
+		inset: calc((var(--space-3xs) - var(--space-2xs)) / 2) calc(-1 * var(--space-2xs));
+		pointer-events: none;
+		background:
+			var(--knob) top left / var(--space-2xs) var(--space-2xs) no-repeat,
+			var(--knob) top right / var(--space-2xs) var(--space-2xs) no-repeat,
+			var(--knob) bottom left / var(--space-2xs) var(--space-2xs) no-repeat,
+			var(--knob) bottom right / var(--space-2xs) var(--space-2xs) no-repeat;
 	}
 	.page {
 		position: relative;

@@ -229,7 +229,9 @@
 		stroke: var(--glow);
 		stroke-width: 1.6;
 		stroke-linejoin: round;
-		filter: drop-shadow(0 0 2px var(--glow));
+		filter: drop-shadow(
+			0 0 2px color-mix(in srgb, var(--glow) calc(var(--halo) * 100%), transparent)
+		);
 	}
 	.envmini {
 		stroke-width: 1.2;

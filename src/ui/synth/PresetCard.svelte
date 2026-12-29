@@ -226,12 +226,34 @@
 
 <style>
 	.card {
+		position: relative;
 		display: grid;
 		gap: var(--space-2xs);
 		padding: var(--space-xs);
 		background: var(--surface);
-		border: var(--hair) solid var(--border);
+		border: var(--hair) solid var(--orn-line);
 		border-radius: 0.4em;
+	}
+	/* One corner flourish at the bottom right (the heading and Save button own the top, the browser list the bottom
+	   left), and the Settings heading rule. */
+	.card::before {
+		content: '';
+		position: absolute;
+		inset: var(--space-3xs);
+		pointer-events: none;
+		background: var(--orn);
+		opacity: 0.8;
+		mask: url('../../assets/art/corner-br.svg') bottom right / var(--space-l) var(--space-l) no-repeat;
+	}
+	h2::after {
+		content: '';
+		height: 0.8em;
+		align-self: center;
+		background: var(--orn);
+		mask:
+			url('../../assets/art/fleuron.svg') right center / 3.6em 0.9em no-repeat,
+			linear-gradient(90deg, #000, #000 70%, transparent) left center / calc(100% - 4em) var(--hair)
+				no-repeat;
 	}
 	header,
 	form,

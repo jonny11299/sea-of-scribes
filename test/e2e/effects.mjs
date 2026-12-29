@@ -233,6 +233,15 @@ const rgb = (c) =>
 		.match(/[\d.]+/g)
 		.slice(0, 3)
 		.map(Number);
+// Hue in degrees and saturation 0..1: the light themes use darker reds and oranges (so traces read on their pale
+// screens), so the check is on hue, not brightness.
+const hs = ([r, g, b]) => {
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const d = max - min || 1;
+	const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+	return [(h * 60 + 360) % 360, (max - min) / (max || 1)];
+};
 const grey = await colors();
 assert.equal(new Set(grey).size, 1, 'all the same grey while off');
 for (const n of names) await effects.getByRole('button', { name: `${n} on` }).click();
@@ -240,9 +249,11 @@ for (const theme of ['dark', 'light', 'papyrus']) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	await settle();
 	const [red, orange, eqc] = (await colors()).map(rgb);
-	assert.ok(red[0] > 200 && red[1] < 90 && red[2] < 90, `${theme}: pedal is red (${red})`);
+	const [redHue, redSat] = hs(red);
+	const [orangeHue, orangeSat] = hs(orange);
+	assert.ok((redHue < 12 || redHue > 348) && redSat > 0.6 && red[0] > 150, `${theme}: pedal is red (${red})`);
 	assert.ok(
-		orange[0] > 200 && orange[1] > 110 && orange[1] < 180 && orange[2] < 80,
+		orangeHue > 18 && orangeHue < 42 && orangeSat > 0.6 && orange[0] > 150,
 		`${theme}: saturator is orange (${orange})`
 	);
 	assert.ok(

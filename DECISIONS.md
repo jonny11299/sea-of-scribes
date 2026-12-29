@@ -136,3 +136,22 @@ One line per decision the spec didn't make. Newest last. ⚑ = working default f
 - Solo: when any instrument is soloed, only soloed ones play; mute wins over solo.
 - Chords by plain click (replaces Mod+click as the way to add): in Notate a click in a note's column on a line or space none of its heads sits on adds that pitch, with the ghost note shown first; a click on a head, or level with it, selects (as in Guitar Pro and Dorico's mouse input, where clicking above a note stacks one on it). Heads are found from alphaTab's note bounds, so accidentals and seconds offset sideways count by height only. Mod+click still toggles, so it takes a head out. Tab is unchanged: a chord there is a fret typed on another string, since a click on a string can't say which fret.
 - The "♪ alphaTab.net" attribution stays. alphaTab 1.9 places it above the top staff of the first system once a song has more than 10 bars or more than 2 instruments, clear of the notes, and its licence forbids removing, hiding, covering or cropping it without the maintainers' permission (https://alphatab.net/docs/attribution).
+- Visual overhaul, first part (design/VISUAL.md §0, from its prototype the owner approved):
+  - MedievalSharp is the display font in every theme.
+  - Light is cream (`#f7f2e8`) with a teal primary (`#4b6870`); Dark is a warm near-black (`#141113`).
+  - The ornaments are one-colour SVG masks in `src/assets/art`, painted in the theme's `--orn` ink. The two margin vines
+    are full-colour SVGs, one per theme and side, because an SVG file can't read CSS variables.
+  - Each component carries its own ornament styles, with `url()` to the files. Vite inlines the small ones and copies the
+    vines, and the relative paths work under `file://`. No URLs go through custom properties.
+  - The vines show only above about 1250 px of score width, where the scroller widens the gutters.
+  - Theme preview cards set `data-theme` on themselves. For that, the Light variables are also declared on
+    `[data-theme='light']`, not only `:root`.
+- Synth Engine displays follow the theme (replaces "the displays' screens are dark in every theme" and "the EQ's trace is
+  near-black in the light themes, so its screen is pale; the other displays stay dark in every theme"):
+  - Light has white screens and Papyrus pale parchment ones (`#fcf7e8`). Dark is unchanged.
+  - Traces darken to stay at least 3 : 1 on their screen: Light's first instrument `#0b7f9c` (the cyan was 1.7 : 1 on
+    white), Papyrus's `#9a5a10` (the amber was 1.8 : 1), and the saturator and pedal colours.
+  - `--halo` is 1 in Dark and 0 in the light themes. It turns the traces' and knobs' drop-shadow glow off on paper,
+    where it only blurs them.
+  - The EQ's screen variables now follow `--screen`, except in Dark.
+  - The effects end-to-end test checks the pedal and saturator by hue, not by brightness.

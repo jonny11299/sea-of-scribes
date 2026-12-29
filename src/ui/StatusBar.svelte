@@ -53,9 +53,12 @@
 		display: flex;
 		gap: var(--space-s);
 		align-items: center;
-		padding: var(--space-3xs) var(--space-s-l);
-		background: var(--surface);
-		border-top: var(--line) solid var(--border);
+		padding: calc(var(--space-3xs) + 3px) var(--space-s-l) var(--space-3xs);
+		/* The top bar's double rule, mirrored. */
+		background:
+			linear-gradient(90deg, transparent, var(--orn) 12%, var(--orn) 88%, transparent) top 0 left 0 / 100% var(--hair) no-repeat,
+			linear-gradient(90deg, transparent, var(--orn-line) 18%, var(--orn-line) 82%, transparent) top 4px left 0 / 100% var(--hair) no-repeat,
+			var(--surface);
 		white-space: nowrap;
 		overflow: hidden;
 	}

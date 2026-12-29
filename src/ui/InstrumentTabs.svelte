@@ -120,19 +120,33 @@
 		align-items: stretch;
 		gap: var(--space-3xs);
 	}
+	/* Bookmark ribbons with a notched tail (design/VISUAL.md §0). The colour picker hangs outside the ribbon, so the
+	   notch is drawn by a pseudo-element, not by clipping the tab. */
 	.inst {
 		position: relative;
 		display: flex;
 		align-items: center;
 		gap: var(--space-3xs);
-		padding-right: var(--space-3xs);
-		border: var(--hair) solid var(--border);
-		border-bottom: var(--line) solid var(--inst);
-		background: var(--bg);
+		padding: 0 var(--space-3xs) 0.45em 0;
+		border: var(--hair) solid var(--orn-line);
+		border-bottom: 0;
+		background: var(--sheet);
+	}
+	.inst::after {
+		content: '';
+		position: absolute;
+		left: -1px;
+		right: -1px;
+		bottom: 0;
+		height: 0.45em;
+		/* Whatever the tabs sit on: the bar in Notate (App.svelte sets it), the page on the Synth Engine. */
+		background: var(--ribbon-under, var(--bg));
+		clip-path: polygon(0 100%, 50% 0, 100% 100%);
+		pointer-events: none;
 	}
 	.inst.active {
-		border-color: var(--inst);
-		background: color-mix(in srgb, var(--inst) 18%, var(--bg));
+		border-color: var(--orn);
+		background: color-mix(in srgb, var(--inst) 16%, var(--sheet));
 	}
 	.name,
 	input {
@@ -152,16 +166,20 @@
 		width: 12ch;
 		outline: var(--hair) solid var(--inst);
 	}
+	/* The instrument's colour as an ivy leaf. The mask would hide a focus ring, so the ribbon shows it instead. */
 	.swatch {
 		width: 1.1em;
 		height: 1.1em;
 		padding: 0;
-		border: var(--hair) solid var(--border);
-		border-radius: 50%;
+		border: 0;
+		border-radius: 0;
 		background: var(--inst);
+		mask: url('../assets/art/ivy.svg') center / contain no-repeat;
 	}
 	.swatch:hover {
-		background: var(--inst);
+		background: color-mix(in srgb, var(--inst) 75%, var(--text));
+	}
+	.inst:has(.swatch:focus-visible) {
 		outline: var(--hair) solid var(--text);
 	}
 	.remove {

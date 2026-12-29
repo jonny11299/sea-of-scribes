@@ -174,7 +174,9 @@
 		stroke: var(--glow);
 		stroke-width: 3.5;
 		stroke-linecap: round;
-		filter: drop-shadow(0 0 2px var(--glow));
+		filter: drop-shadow(
+			0 0 2px color-mix(in srgb, var(--glow) calc(var(--halo) * 100%), transparent)
+		);
 	}
 	.cap {
 		fill: var(--knob-cap);

@@ -9,8 +9,8 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [2. FM / AM modulator](#2-fm--am-modulator)                                               | Built                           |                                          |
 | [3a. Built-in master effects](#3a-built-in-master-effects)                                | Partly built; the rest 3/10     | None big                                 |
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
-| [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 2/10 | Instrument colours that clash or vanish on one background |
-| [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | 3/10 foundations, 6/10 all | Art covering music or controls; licences for the art |
+| [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a built; rest 2/10 | Instrument colours that clash or vanish on one background |
+| [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes 6/10 | Art covering music or controls; licences for the art |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
@@ -124,6 +124,8 @@ table and Fonts) and needs a DECISIONS.md entry.
 
 ### 4a. MedievalSharp as the display font in every theme
 
+Built 2026-12-28, with the visual overhaul (see SPEC.md § Fonts).
+
 **As asked:** the Papyrus theme's font goes in every theme.
 
 - Only `--font-display` changes: titles, window names, panel headings, `.styled` labels and the loading screen in
@@ -194,6 +196,10 @@ vanish. Measured against Papyrus `--bg` / `--sheet`, where ≥ 3:1 is the
 
 Instrument 1, the first one in every song, is nearly invisible on the Papyrus page.
 
+**Update 2026-12-28:** if the Synth Engine's screens follow the theme (light screens in Light and Papyrus; see
+[design/VISUAL.md §0](design/VISUAL.md#0-start-here-the-ornament-prototype)), every instrument colour in those themes sits on
+a light background. The page/screen split below is then needed only in Dark.
+
 **Proposal: one identity, a variant per background.**
 
 - An instrument keeps its **colour slot** (1–32), stored in the song as now. Each slot is a hue family (cyan, magenta,
@@ -239,6 +245,9 @@ same idea. The numbers above are against today's Papyrus; recheck them after 4b.
 
 ## 5. Visual overhaul: art in the margins
 
+The ornaments and the screens that follow the theme were built 2026-12-28 (design/VISUAL.md §0). Still open: painted
+scenes, the Artwork setting and the loading screen.
+
 Asked for 2026-12-28. The full plan is in [design/VISUAL.md](design/VISUAL.md), and the mood board, crops, rough cutouts
 and mockups are in [design/moodboard](design/moodboard).
 
@@ -255,4 +264,6 @@ and mockups are in [design/moodboard](design/moodboard).
 - **Before shipping:** the mood board's images have unknown licences. Replace them with open-access, commissioned or own
   art (VISUAL.md §7.3).
 - Builds on idea 4 and on [suggestions.md Part C](suggestions.md). Phases and open questions are in VISUAL.md §8–9.
+- **Start from the ornament prototype** (VISUAL.md §0): ornamental menus and controls plus small vines in the true
+  margins, made of hand-drawn SVG masks and static CSS. The first mockups, pasted crops of the paintings, were rejected.
 

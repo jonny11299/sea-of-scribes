@@ -56,6 +56,8 @@
 		stroke-width: 2;
 		stroke-linejoin: round;
 		vector-effect: non-scaling-stroke;
-		filter: drop-shadow(0 0 2px var(--glow));
+		filter: drop-shadow(
+			0 0 2px color-mix(in srgb, var(--glow) calc(var(--halo) * 100%), transparent)
+		);
 	}
 </style>

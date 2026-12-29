@@ -115,15 +115,36 @@ Three themes ship first: Light, Dark (the default, “night”), and Papyrus. A 
 
 | Theme | Background | Surface | Border | Text | Primary | Display font |
 | --- | --- | --- | --- | --- | --- | --- |
-| Light | #ffffff | #dddddd | #000000 | #000000 | #18d8fc | Papyrus |
-| Dark (default) | #000000 | #131318 | #777777 | #ffffff | #f4e99f | Papyrus |
+| Light | #f7f2e8 | #fbf8f1 | #6d7480 | #000000 | #4b6870 | MedievalSharp |
+| Dark (default) | #141113 | #1b1719 | #6e6457 | #ffffff | #f4e99f | MedievalSharp |
 | Papyrus | #d6c7a6 | #f9f4ce | #814718 | #362e23 | #995241 | MedievalSharp |
+
+Light and Dark changed in the visual overhaul (2026-12-28, [design/VISUAL.md](design/VISUAL.md) §0): Light from white with a
+cyan primary to cream with a teal one, Dark from pure black to a warm near-black. The stylesheet below is the original
+source; `src/styles/global.css` has the current values.
+
+**Ornaments.** Each theme has an ornament ink (`--orn`: blue-grey in Light, gold in Dark, sage in Papyrus), a second ink
+(`--orn-soft`) and a hairline (`--orn-line`). Ornaments are small SVGs in `src/assets/art`, used as CSS masks so they take
+the theme's ink:
+
+- A double hairline rule under the top bar, mirrored above the status bar.
+- A swash under the open window tab, which has no box.
+- The transport as a rounded cartouche with a scroll at each end.
+- Sprigs either side of the song's name.
+- Lozenges between toolbar groups.
+- Instrument tabs as bookmark ribbons with an ivy-leaf swatch, and side tabs with an ivy leaf.
+- Corner flourishes on the score sheet, Settings' section cards and the Preset card, and turned knobs on the sheet's
+  rollers.
+- A vine in each gutter beside the sheet, only when the score area is wider than about 1250 px.
+
+Settings' theme buttons are preview cards painted in their own theme. All of it is static: nothing repaints while editing
+or playing.
 
 ### Fonts
 
 Two font roles. Display text (titles, window names, styled labels) uses the theme’s display font. Controls and functional text use a mono font at small size.
 
-- **Display:** Papyrus in Light and Dark, MedievalSharp in the Papyrus theme. Papyrus is a commercial font and can’t be bundled. It ships with macOS and with Microsoft Office on Windows; without it, the app falls back to Metamorphous, bundled.
+- **Display:** MedievalSharp in every theme (bundled), with Metamorphous as the fallback. Light and Dark used Papyrus until the visual overhaul; it is a commercial font that can’t be bundled.
 - **Controls:** SF Mono where installed on a Mac. Apple’s license doesn’t allow bundling it or using it on Windows, so the app bundles an open-licensed lookalike (Geist Mono) as the fallback, with Roboto Mono after it.
 - **Bundled fonts:** Metamorphous, MedievalSharp, Geist Mono, Roboto Mono. All open-licensed.
 - **Size:** controls use `--step--2` (12.5 → 12.8px), the nearest step to “SF Mono 11”.
@@ -453,14 +474,15 @@ Below the sampler on the Synth Engine page, acting on the waveform synth and sam
 
 1. **Pedal (red):** Overdrive, Distortion or Fuzz, with Gain, Bass, Mid (at 500 Hz, 1 or 2 kHz), Treble, Sub, Output, Mix and Volume. After Ableton's Pedal.
 2. **Saturator (orange):** eight curves (Tube, Soft clip, Hard clip, Diode, Lin fold, Sine fold, Rectify, Crush), Drive, Output, Mix and Volume. A filter before or after the curve, as in Serum's distortion; Color and a soft clip on the output, as in Ableton's Saturator.
-3. **EQ (off-white in the dark theme, near-black in the light ones):** seven sections, left to right: high-pass, low shelf, three mid bands with variable Q, high shelf, low-pass. The high- and low-pass have their own switch (off by default), a cutoff and a resonance, at 12 dB an octave.
+3. **EQ (off-white in the dark theme, near-black in the light ones, each on its theme's screen):** seven sections, left to right: high-pass, low shelf, three mid bands with variable Q, high shelf, low-pass. The high- and low-pass have their own switch (off by default), a cutoff and a resonance, at 12 dB an octave.
 
 ### Instruments
 
 A song can have up to six instruments (parts). Each has its own notes, tuning, name, colour and Synth Engine sound (a new one starts on Piano); meter, key and tempo are shared, so every part has the same measures.
 
 - **Instrument tabs:** above Preset on the Synth Engine page, and under the toolbar in Notate and Tab. Click a tab to edit that instrument; click the current one's name to rename it; the swatch to its right picks one of 32 colours; × removes it (undoable); + Instrument adds one.
-- **Colour:** the instrument being edited colours the Synth Engine (its glowing displays, knobs and highlights), not the theme: the theme's primary colour stays. The first instrument is each theme's own glow (cyan in Light); the others are neon in the dark theme and the same hues, darker, in the light themes.
+- **Colour:** the instrument being edited colours the Synth Engine (its displays' traces, knobs and highlights), not the theme: the theme's primary colour stays. The first instrument is each theme's own trace colour (teal in Light, amber in Papyrus, cyan in Dark); the others are neon in the dark theme and the same hues, darker, in the light themes.
+- **Displays follow the theme:** dark screens with glowing traces in Dark; light screens (white in Light, pale parchment in Papyrus) with darker traces and no glow in the light themes. Traces are at least 3 : 1 against their screen.
 - **Score:** "This instrument" shows the one being edited (the tabs switch between the instruments' sheets); "All instruments" stacks every part as a full score. Each staff has a bar in its instrument's colour beside it; clicking a staff edits that instrument.
 - **Mixer:** a side tab beside Recording and Tuning, with each instrument's level (−∞ … +6 dB), pan, mute and solo. Part of the song, not of an instrument's sound.
 - **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning`, `color` and the mixer's `volume`, `pan`, `mute`, `solo`) and synth.json (one patch per instrument).

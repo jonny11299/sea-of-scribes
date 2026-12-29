@@ -1,7 +1,8 @@
 # Visual overhaul: art in the margins
 
-**Status:** a plan, not approved work. Asked for 2026-12-28 and written by a research agent for a future agent to build. Like
-[IDEAS.md](../IDEAS.md), don't build any of it unless asked. When a phase is picked up, move what it decides into
+**Status:** §0 (the ornament prototype and screens that follow the theme) was **built on 2026-12-28**. See SPEC.md
+§Themes and DECISIONS.md. The rest (painted scenes, the Artwork setting, the loading screen, phases 2–4) is still a
+plan: like [IDEAS.md](../IDEAS.md), don't build it unless asked. When a phase is picked up, move what it decides into
 [SPEC.md](../SPEC.md#themes) and [DECISIONS.md](../DECISIONS.md), and log any new control in [CONTROLS.md](../CONTROLS.md).
 
 **Goal:** bring the feel and some of the imagery of a mood board of 13 paintings into the whole app: misty landscapes,
@@ -17,11 +18,101 @@ score sheet, menus, Settings, panel headers and the loading screen. The music it
 Do those first or alongside, because this plan assumes them.
 
 **Fixed:** on the Synth Engine page, everything from the Preset card down stays exactly as it is: the "Synth Engine" header,
-keyboard, Waveform Synth, Sampler, Effects and their backgrounds. The only exception is the instrument colour change in idea
-4c. See [§5.8](#58-synth-engine-page).
+keyboard, Waveform Synth, Sampler, Effects and their backgrounds. There are two exceptions: the instrument colour change in
+idea 4c, and **screens that follow the theme** (light screens in Light and Papyrus, §0). See
+[§5.8](#58-synth-engine-page).
+
+## 0. Start here: the ornament prototype
+
+**Feedback on the first mockups (2026-12-28):** pasting crops of the paintings onto screenshots looked awful, like random
+pictures sitting in the middle of pages. The direction that *is* wanted:
+- Make the menus and controls themselves more ornamental.
+- Add a little art in the true margins.
+- Keep it light on processing.
+
+So the painted scenes in this plan (the headpieces, empty-song scenes, horizons and smoke in §4–5) are now **optional
+extras**, to be judged against the prototype below and dropped if they feel pasted on. The prototype is the baseline to
+build.
+
+**What it is:**
+- [`prototype/ornament.src.css`](prototype/ornament.src.css), one stylesheet laid over the running app, plus 21 small
+  hand-drawn SVG ornaments in [`prototype/svg`](prototype/svg).
+- [`prototype/make.py`](prototype/make.py) draws the SVGs and inlines them into `prototype/ornament.css`.
+- [`prototype/shoot.mjs`](prototype/shoot.mjs) opens the web build, injects the stylesheet, enters a few notes and takes
+  screenshots: Notate, the Mixer panel, Settings and the Synth Engine page, per theme.
+- Its screenshots are in `moodboard/mockups/ornament/`, which is git-ignored like the rest of the mood board. Re-run the
+  script to get them back.
+- The app's own code is untouched.
+
+To re-run it: start the web build on port 5391 (`./node_modules/.bin/vite --port 5391 --strictPort`), then:
+
+```sh
+python3 design/prototype/make.py
+node design/prototype/shoot.mjs design/moodboard/mockups/ornament papyrus        # or light, dark; add 1100 for that width
+```
+
+**What it changes, surface by surface:**
+
+| Where | Change |
+| ----- | ------ |
+| Every theme | MedievalSharp as the display font (idea 4a). Light moves to cream with a teal primary, Dark to warm near-black, both per §4. Each theme has an ornament ink `--orn` (Papyrus sage, Light iris blue-grey, Dark gold) and a second ink `--orn-soft` (gold, wisteria, rose). |
+| Top bar | The 2 px border becomes a double hairline rule in `--orn`, fading at both ends. (The prototype also hung a four-petal fleuron at its centre, like a clasp; the owner had it removed after it was built.) Window tabs lose their boxes: inactive tabs are muted text, and the active one has a small swash with a flower under it. |
+| Transport | A pill-shaped cartouche: a hairline frame with an inner hairline, and a scroll with a leaf curling off each end. The buttons inside go flat until hovered. |
+| Song title | The name in the heading colour between two sprigs of leaves. "Export .gp", the main file action, gets a double-framed plaque. |
+| Toolbar | A lozenge with two dots between button groups replaces the visual boxes. Hairline borders with a 4 px radius. |
+| Instrument tabs | Bookmark ribbons with a notched tail. The colour swatch becomes an ivy leaf in the instrument's colour. |
+| Score sheet | Acanthus corner flourishes (76 px) in all four corners, inside a larger padding, so they never touch the music. Turned wooden knobs on both ends of each roller. |
+| Window margins | When the score area is wider than about 1250 px, the gutters widen (up to 48 px a side) and a vine with hanging wisteria-like blossoms climbs each one from the bottom. In a narrower window, or with a side panel open, the vines are hidden (container query). |
+| Side tabs | Rounded ribbon ends and an ivy leaf above each label. |
+| Settings | Each section is a card with a hairline border and two corner flourishes (top left, bottom right). Headings end in a rule with the fleuron, which replaces the ❦ glyph. The glossary's inner groups stay plain. The three theme buttons become small preview cards, each painted in its own theme (via `data-theme` on the card), with an ivy leaf on the selected one. |
+| Synth Engine | Only the instrument tabs and the Preset card change: its heading rule and two bottom corners. Everything from the "Synth Engine" header down is untouched (§5.8). |
+| Status bar | The top bar's double rule, mirrored. |
+| Synth Engine screens | **Screens follow the theme** (asked for 2026-12-28; the owner allowed changes below the "Synth Engine" header for this). Dark keeps dark screens. Light gets white screens and Papyrus pale parchment ones (`#fcf7e8`), with darker traces so they read: Light's first instrument `#0b7f9c` (4.6 : 1 on white, against 1.7 : 1 for today's cyan), Papyrus's `#9a5a10` (5.1 : 1, against 1.8 : 1 for the amber), and darker pedal and saturator colours. The neon halo (`drop-shadow` on traces and knobs) is turned off in the light themes, because on paper it reads as a blur. Variables only, except the halo. See below. |
+
+**Screens follow the theme: what to change in the app.** Every display on the Synth Engine page (the routing strips,
+envelopes, filter curves, EQ, sample slots and keyboard edge) already draws from `--screen`, `--screen-edge`,
+`--screen-grid`, `--screen-text`, `--screen-shadow`, `--dot` and `--glow`. So:
+
+- In `global.css`, give the Light and Papyrus themes light values for those variables, darker `--glow`/`--glow-theme`, and
+  darker `--fx-pedal`/`--fx-saturator`. The values are in the last block of `prototype/ornament.src.css`. The EQ's
+  special pale screen (`--fx-eq-screen*`) stops being a special case in those themes, because every screen is pale.
+- Add one variable for the halo, e.g. `--glow-halo: 3px` in Dark and `0` in the light themes, and use it in the
+  `drop-shadow`s in `CurveView`, `EnvelopeView`, `Routing`, `Knob` and the `box-shadow` glows in `FxModule`, `Keyboard`,
+  `SampleBrowser`, `SampleSlots` and `SynthWindow`. The prototype removes the filters with `!important` instead.
+- Instrument colours get simpler: with light screens in light themes, the trace sits on a light background everywhere,
+  so idea 4c's separate glow variant is needed only in Dark. One page-safe ink per instrument serves Light and Papyrus.
+  Instruments 3 and 6 (green and yellow-olive) are just under 3 : 1 on the Papyrus screen today; idea 4c's pigments fix
+  that.
+- This reverses two entries in DECISIONS.md: "the displays' screens are dark in every theme" (instrument colours) and
+  "the EQ's trace is near-black in the light themes, so its screen is pale; the other displays stay dark in every theme".
+  Add a new entry; don't edit the old ones. Update the SPEC lines that describe the EQ and the colour section.
+- Screenshots before and after, for every theme and the whole page, are in `moodboard/mockups/screens/`, made by
+  [`prototype/shoot-synth.mjs`](prototype/shoot-synth.mjs). Check that Dark's screens are unchanged.
+
+**Why it's cheap:**
+- Everything is static CSS. The ornaments are one-colour SVG masks of a few hundred bytes to about 3 KB each. The six
+  full-colour vines are about 7.5 KB each; all 21 SVGs together are 75 KB before compression.
+- There are no filters, blend modes, shadows on large areas, animations or scripts.
+- The ornaments sit in padding and margins on elements that don't repaint while editing or playing.
+- In the prototype, the SVGs are inlined as data URIs, so `ornament.css` is 106 KB because each corner is repeated. In
+  the app, reference them as files from `src/assets/art/` (§6.3), so each is fetched and decoded once.
+
+**Lessons the prototype taught:**
+- The app's scoped Svelte styles win over equal selectors. The prototype raises specificity with an `html` prefix and in
+  two places uses `!important`. In the app, change the components' own styles instead.
+- Corners need padding: the sheet's padding went from about 24 to 58–64 px. At the small zoom levels, check that alphaTab's
+  own `display.padding` still leaves room.
+- Vines only look intentional when there's a real gutter. Squeezed against the sheet they look like a mistake, hence the
+  1250 px container query.
+- On the Preset card, a top-left corner collides with the heading, so that card has bottom corners only.
+- SVG data URIs must encode `#`, or the colours are read as a URL fragment and the ornament silently disappears.
+
+**To do when building it for real:** have someone who draws refine the SVGs. The prototype's corner and vine are a
+programmer's first pass. Keep the same slots and sizes so the CSS doesn't change.
 
 ## Contents
 
+0. [Start here: the ornament prototype](#0-start-here-the-ornament-prototype)
 1. [The mood board](#1-the-mood-board)
 2. [What the art has in common](#2-what-the-art-has-in-common)
 3. [Rules](#3-rules)
@@ -314,7 +405,8 @@ scene" and comes from variables (§6.2), not from per-theme code.
     panel, the routing strips, envelopes, the sampler and the effects.
   - The page background behind them. It stays the plain theme `--bg` with no texture, so the panels look exactly as they
     do now.
-- **The one exception:** idea 4c's `--inst-N-glow` feeding `--glow`, which changes only the trace colour on the screens.
+- **The exceptions:** idea 4c's instrument colours, and screens that follow the theme (§0): light screens and darker
+  traces in Light and Papyrus, the same as now in Dark.
 
 Check: compare screenshots of the whole Synth Engine page before and after in each theme. Pixels below the Preset card
 should be identical except for the glow colour.
@@ -492,7 +584,8 @@ Open it to confirm the terms.
 
 Stop after any phase; each one stands on its own.
 
-1. **Foundations (low risk):**
+1. **Foundations (low risk). Built 2026-12-28 as the ornament prototype in §0, moved into the components, except the
+   Artwork setting, which is still to do:**
    - The variables and the Artwork setting (with `data-art`).
    - Sheet padding and window gutters.
    - Ornament rules on the top bar, status bar and headings.
@@ -527,7 +620,9 @@ Stop after any phase; each one stands on its own.
 The `now--` screenshots were taken from the web build with the theme attribute set directly. In the Papyrus and Light
 ones, Settings shows "Dark (night)" as selected; ignore that.
 
-**Mockups.** Flat images made by layering crops on screenshots. They show placement only, not finished art.
+**First mockups (rejected).** Flat images made by layering crops on screenshots. The owner found them nonsensical, like
+pictures pasted mid-page (§0). They're kept only as a record of what not to do. Use the ornament prototype's screenshots in
+`mockups/ornament/` instead.
 
 - `papyrus-notate-mockup.png` (v1): what goes wrong.
   - The crops' own paper shows as boxes.
