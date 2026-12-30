@@ -105,6 +105,7 @@ Our own lean XML is the source of truth. Every view (notation, tab, playback, .g
 A top transport bar, the score in the middle, and toggleable panels on the right. The transport takes its look from Ableton.
 
 - **Top bar:** BPM, time signature (with grouping), Record, Play, Stop. Both BPM and time signature apply from the selected measure on, since the source allows changes mid-song.
+- **Top bar layout:** the transport (BPM to Click) is always centred. On a wide window everything is one row: window tabs, transport, then the project name and file buttons. When that doesn't fit, the transport has the top row to itself and the tabs and project share the row below; on the narrowest windows the tabs and project get a row each. When their row is too narrow, New, Open, Save and Save As fold into a **File** menu beside Export. The layout is picked by measuring the groups, so text size and the song's name are allowed for.
 - **Right panels (each toggles open and closed):** Recording settings, Velocity, Tuning.
 - **Theme:** every color is a CSS variable in one global stylesheet. Themes swap the variable set. Default theme is dark (“night”).
 - **Spacing:** fluid space scale from [Utopia](https://utopia.fyi/space/calculator?c=360,18,1.2,1240,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12): 18px base at 720px wide, 20px base at 1920px wide. Grid uses s, l, xl with 12 columns.

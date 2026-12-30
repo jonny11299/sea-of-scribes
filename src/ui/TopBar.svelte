@@ -24,6 +24,15 @@
 		el.select();
 	};
 
+	// New, Open, Save, Save As: buttons, or a File menu in a narrow window.
+	const m = isMac ? '⌘' : 'Ctrl+';
+	const FILE = [
+		{ label: 'New', title: `New project (${m}N)`, keys: `${m}N`, run: () => actions.newProject() },
+		{ label: 'Open', title: `Open a project (${m}O)`, keys: `${m}O`, run: () => actions.openProject() },
+		{ label: 'Save', title: `Save (${m}S)`, keys: `${m}S`, run: () => actions.saveProject() },
+		{ label: 'Save As', title: `Save as a new project (${isMac ? '⇧⌘' : 'Ctrl+Shift+'}S)`, keys: isMac ? '⇧⌘S' : 'Ctrl+Shift+S', run: () => actions.saveProject(true) }
+	] as const;
+
 	// The export list: what each kind of file keeps.
 	const EXPORTS = [
 		{ format: 'gp', name: 'Guitar Pro 7', about: 'Notation and tab with every instrument. Opens in Guitar Pro 7 and 8, and MuseScore.' },
@@ -54,6 +63,64 @@
 		bpmText = String(at.bpm);
 	});
 
+	/**
+	 * The bar's layout, picked by measuring (not fixed breakpoints: text size, the font and the song's name all change the
+	 * widths). The transport is always centred. Widest first:
+	 * - one: tabs | transport | project, on one row, the side columns equal so the transport is centred;
+	 * - two: the transport alone on the top row, the tabs and the project on the row below;
+	 * - three: the transport, the tabs, the project, a row each.
+	 * In two and three, New, Open, Save and Save As fold into a File menu when the row is too narrow for them.
+	 * Each group keeps its natural width in every layout, and the folded-away buttons stay laid out (hidden), so every
+	 * width can be measured whichever layout is showing.
+	 */
+	type Layout = 'one' | 'two' | 'three';
+	let bar = $state<HTMLElement>();
+	let layout = $state<Layout>('two');
+	let folded = $state(false);
+	let fileOpen = $state(false);
+	let fileBox = $state<HTMLElement>();
+
+	function fit() {
+		if (!bar) return;
+		const q = (s: string) => bar!.querySelector(s)?.getBoundingClientRect().width ?? 0;
+		const gap = (s: string) => parseFloat(getComputedStyle(bar!.querySelector(s) ?? bar!).columnGap) || 0;
+		const cs = getComputedStyle(bar);
+		const room = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 0.5;
+		const g = parseFloat(cs.columnGap) || 0;
+		const tabs = q('.tabs');
+		const transport = q('.transport');
+		const project = (fold: boolean) =>
+			q('.title .name') + q('.save-note') + gap('.project') + (fold ? q('.file-menu') : q('.file-buttons')) + gap('.file') + q('.export');
+		const choices: [Layout, boolean, boolean][] = [
+			['one', false, 2 * Math.max(tabs, project(false)) + transport + 2 * g <= room],
+			['two', false, tabs + g + project(false) <= room],
+			['two', true, tabs + g + project(true) <= room],
+			['three', false, project(false) <= room],
+			['three', true, true]
+		];
+		const [l, f] = choices.find((c) => c[2])!;
+		layout = l;
+		folded = f;
+		if (!f) fileOpen = false;
+	}
+	// Measured after the browser lays out, one frame later, so a change of layout never feeds back into the same frame.
+	$effect(() => {
+		void naming; // the name is a button or a field: observe whichever is there
+		if (!bar) return;
+		let frame = 0;
+		const ro = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(fit);
+		});
+		ro.observe(bar);
+		for (const el of bar.querySelectorAll('.tabs, .transport, .title .name, .save-note, .file-buttons, .file-menu, .export')) ro.observe(el);
+		fit();
+		return () => {
+			ro.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	});
+
 	function commitBpm() {
 		const v = Number(bpmText);
 		if (v && v !== at.bpm) editor().tempo(v);
@@ -67,7 +134,7 @@
 	}}
 />
 
-<div class="bar">
+<div class="bar" bind:this={bar} data-layout={layout}>
 	<nav class="tabs" aria-label="Windows">
 		{#each tabs as t (t.id)}
 			<button class="tab styled" class:active={app.tab === t.id} onclick={() => (app.tab = t.id)}>{t.label}</button>
@@ -97,7 +164,10 @@
 			title="Record from the selected measure"
 			onclick={actions.toggleRecord}
 		>
-			● {app.recording === 'count-in' ? 'Count-in' : app.recording ? 'Recording' : 'Record'}
+			<!-- As wide as its longest label always, so recording never changes the bar's layout. -->
+			<span class="rec-label"
+				><span>● {app.recording === 'count-in' ? 'Count-in' : app.recording ? 'Recording' : 'Record'}</span><span class="sizer" aria-hidden="true">● Recording</span></span
+			>
 		</button>
 		<button aria-pressed={app.playing} title="Play from the selected note / stop (Space)" onclick={actions.togglePlay} disabled={!app.playerReady && !app.recording}>
 			▶ Play
@@ -149,10 +219,47 @@
 		</div>
 
 		<div class="file">
-			<button title="New project ({isMac ? '⌘' : 'Ctrl+'}N)" onclick={actions.newProject}>New</button>
-			<button title="Open a project ({isMac ? '⌘' : 'Ctrl+'}O)" onclick={actions.openProject}>Open</button>
-			<button title="Save ({isMac ? '⌘' : 'Ctrl+'}S)" onclick={() => actions.saveProject()}>Save</button>
-			<button title="Save as a new project ({isMac ? '⇧⌘' : 'Ctrl+Shift+'}S)" onclick={() => actions.saveProject(true)}>Save As</button>
+			<!-- The buttons, or (in a narrow window) the File menu. The one not in use stays laid out but hidden, to be measured. -->
+			<div class="file-buttons" class:measure={folded} inert={folded}>
+				{#each FILE as f (f.label)}
+					<button title={f.title} onclick={f.run}>{f.label}</button>
+				{/each}
+			</div>
+			<div
+				class="file-menu"
+				class:measure={!folded}
+				inert={!folded}
+				role="presentation"
+				bind:this={fileBox}
+				onmouseenter={() => (fileOpen = true)}
+				onmouseleave={() => (fileOpen = false)}
+				onfocusout={(e) => {
+					if (!fileBox?.contains(e.relatedTarget as Node)) fileOpen = false;
+				}}
+				onkeydown={(e) => {
+					if (e.key === 'Escape' && fileOpen) {
+						e.stopPropagation();
+						fileOpen = false;
+					}
+				}}
+			>
+				<button class="menu-button" aria-haspopup="menu" aria-expanded={fileOpen} title="New, Open, Save, Save As" onclick={() => (fileOpen = true)}
+					>File</button
+				>
+				{#if fileOpen}
+					<div class="menu" role="menu" aria-label="File">
+						{#each FILE as f (f.label)}
+							<button
+								role="menuitem"
+								onclick={() => {
+									fileOpen = false;
+									f.run();
+								}}><span>{f.label}</span><span class="keys">{f.keys}</span></button
+							>
+						{/each}
+					</div>
+				{/if}
+			</div>
 			<div class="export">
 				<button
 					aria-haspopup="true"
@@ -180,29 +287,54 @@
 	   nothing here repaints while editing or playing. */
 	.bar {
 		position: relative;
-		display: flex;
+		display: grid;
 		align-items: center;
-		gap: var(--space-s);
+		column-gap: var(--space-s);
 		padding: var(--space-2xs) var(--space-s-l) calc(var(--space-2xs) + 0.75rem);
 		background:
 			linear-gradient(90deg, transparent, var(--orn) 12%, var(--orn) 88%, transparent) bottom 0 left 0 / 100% var(--hair) no-repeat,
 			linear-gradient(90deg, transparent, var(--orn-line) 18%, var(--orn-line) 82%, transparent) bottom 4px left 0 / 100% var(--hair) no-repeat,
 			var(--surface);
-		flex-wrap: wrap;
-		/* Wrapped rows sit half as far apart as the items in a row. */
+		/* Rows sit half as far apart as the groups in a row. */
 		row-gap: calc(var(--space-s) / 2);
 	}
-	/* The tabs and the project block share the room either side of the transport. In the block, the name is
-	   centred in the room left of the file buttons, and the two wrap as one. */
+	/* The layouts (picked in the script by measuring). The tabs and the transport keep their natural width; the project
+	   takes the rest of its row, its name centred in the room left of the file buttons. */
+	.bar[data-layout='one'] {
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	}
+	.bar[data-layout='two'] {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.bar[data-layout='three'] {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.bar:not([data-layout='one']) .transport {
+		grid-row: 1;
+		grid-column: 1 / -1;
+	}
+	.bar:not([data-layout='one']) .tabs,
+	.bar:not([data-layout='one']) .project {
+		grid-row: 2;
+	}
+	.bar[data-layout='three'] .project {
+		grid-row: 3;
+	}
 	.tabs,
-	.project {
-		flex: 1 1 0;
+	.transport {
+		width: max-content;
+	}
+	.tabs {
+		justify-self: start;
+	}
+	.transport {
+		justify-self: center;
 	}
 	.project {
 		display: flex;
 		align-items: center;
 		gap: var(--space-s);
-		min-width: max-content;
+		min-width: 0;
 	}
 	/* Three columns: the name in the middle, the save note to its right. The side columns stay equal while there
 	   is room, so the name is centred; only when it's tight does the note's column push it left. */
@@ -221,6 +353,7 @@
 	.tabs {
 		display: flex;
 		gap: var(--space-3xs);
+		white-space: nowrap;
 	}
 	/* Window tabs: no boxes. Muted text, and a swash with a flower under the open one. */
 	.tab {
@@ -256,7 +389,7 @@
 		position: relative;
 		display: flex;
 		align-items: center;
-		margin-inline: auto;
+		white-space: nowrap;
 		padding: var(--space-3xs) 0.5em;
 		border: var(--hair) solid var(--orn-line);
 		border-radius: 999px;
@@ -333,6 +466,15 @@
 		color: var(--bad);
 		font-weight: bold;
 	}
+	.rec-label {
+		display: inline-grid;
+	}
+	.rec-label > span {
+		grid-area: 1 / 1;
+	}
+	.sizer {
+		visibility: hidden;
+	}
 	/* Recording stays red even though it is also a pressed button. */
 	.transport .rec.armed[aria-pressed] {
 		background: var(--bad);
@@ -340,9 +482,62 @@
 		color: var(--bg);
 	}
 	.file {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: var(--space-3xs);
+		white-space: nowrap;
+	}
+	.file-buttons {
+		display: flex;
+		gap: var(--space-3xs);
+	}
+	/* The set not in use: laid out at its natural width (to be measured), unseen, unclickable, out of the tab order. */
+	.file .measure {
+		position: absolute;
+		top: 0;
+		right: 0;
+		width: max-content;
+		visibility: hidden;
+		pointer-events: none;
+	}
+	/* File: a button with a chevron, and its menu hanging below it, as Transpose on the Notate toolbar. */
+	.file-menu {
+		position: relative;
+	}
+	.menu-button {
+		padding-right: 1.6em;
+		background-image:
+			linear-gradient(45deg, transparent 50%, var(--text-mute) 50%),
+			linear-gradient(135deg, var(--text-mute) 50%, transparent 50%);
+		background-position:
+			calc(100% - 0.95em) 55%,
+			calc(100% - 0.63em) 55%;
+		background-size: 0.32em 0.32em;
+		background-repeat: no-repeat;
+	}
+	.menu {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		z-index: 30;
+		display: grid;
+		gap: var(--space-3xs);
+		min-width: 12em;
+		/* Joins the button with no gap, so moving the pointer down onto the menu keeps it open. */
+		padding: var(--space-2xs);
+		background: var(--surface);
+		border: var(--hair) solid var(--orn-line);
+		border-radius: var(--radius-card);
+		box-shadow: 0 var(--space-3xs) var(--space-xs) var(--field-shadow);
+	}
+	.menu button {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-s);
+	}
+	.keys {
+		color: var(--text-mute);
 	}
 	/* The main file action gets a framed plaque: a double hairline. */
 	.export > button {

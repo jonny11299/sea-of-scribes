@@ -163,3 +163,4 @@ Running list of every control, in the order it was built. Format: key / click / 
 - New and Save As buttons — top bar, beside Open, Save, Export — the same as Mod+N and Mod+Shift+S — bugs pass
 - Project name — top bar — renaming no longer renames the folder; the next Save (desktop) asks: Save as New Project, Rename Existing Project, or Cancel — bugs pass
 - Charcoal and Silverpoint theme cards — Settings › Appearance — greyscale themes, dark and light — bugs pass
+- File menu button — top bar, beside Export, in narrow windows only (in place of New, Open, Save, Save As) — hover or click opens it; New, Open, Save, Save As with their shortcuts; leave or Escape closes it — top bar layout

@@ -222,20 +222,52 @@ try {
 		const { readFile } = await import('node:fs/promises');
 		assert.equal((await readFile(await m.path())).subarray(0, 4).toString(), 'MThd');
 	});
-	await check('the project name sits with the file buttons, centred left of them, and wraps with them', async () => {
+	await check('the top bar keeps the transport centred: one row, then the tabs and project below it, then a row each', async () => {
 		const box = (sel) => page.locator(sel).first().boundingBox();
-		for (const width of [1600, 1440, 1000, 700]) {
+		// 110% text. Widths in between pick by measuring; these are well inside each layout.
+		for (const [width, layout, folded] of [[2400, 'one', false], [1440, 'two', false], [900, 'two', true], [720, 'three', false]]) {
 			await page.setViewportSize({ width, height: 900 });
-			await page.waitForTimeout(100);
-			const [t, name, file] = [await box('.transport'), await box('.title .name'), await box('.file')];
-			assert.ok(Math.abs(name.y + name.height / 2 - (file.y + file.height / 2)) < 4, `same row as the buttons at ${width}`);
-			const project = await box('.project');
-			const left = t.y + t.height > project.y + 2 ? t.x + t.width : project.x; // after the transport, or the row's start
-			const mid = (Math.max(left, project.x) + file.x) / 2;
-			assert.ok(Math.abs(name.x + name.width / 2 - mid) < 50, `centred at ${width}: ${name.x + name.width / 2} vs ${mid}`);
+			await page.waitForTimeout(150);
+			const got = await page.evaluate(() => {
+				const bar = document.querySelector('.bar');
+				return { layout: bar.dataset.layout, folded: !!document.querySelector('.file-buttons.measure'), overflow: bar.scrollWidth > bar.clientWidth };
+			});
+			assert.deepEqual(got, { layout, folded, overflow: false }, `at ${width}`);
+			const [bar, t, tabs, name, file] = [await box('.bar'), await box('.transport'), await box('.tabs'), await box('.title .name'), await box('.file')];
+			assert.ok(Math.abs(t.x + t.width / 2 - (bar.x + bar.width / 2)) < 2, `transport centred at ${width}`);
+			if (layout !== 'one') assert.ok(tabs.y > t.y + t.height - 2, `tabs below the transport at ${width}`);
+			assert.ok(Math.abs(name.y + name.height / 2 - (file.y + file.height / 2)) < 4, `name on the buttons' row at ${width}`);
+			assert.ok(file.x + file.width <= bar.x + bar.width, `buttons inside the bar at ${width}`);
 			if (process.env.SHOTS) await page.locator('.bar').screenshot({ path: `${process.env.SHOTS}/bar-${width}.png` });
 		}
-		await page.setViewportSize({ width: 1440, height: 900 });
+		// Folded (900 px wide): New, Open, Save and Save As are in the File menu, not on the bar.
+		await page.setViewportSize({ width: 900, height: 900 });
+		await page.waitForTimeout(150);
+		assert.equal(await page.getByRole('button', { name: 'Save As', exact: true }).count(), 0, 'the buttons are hidden');
+		await page.getByRole('button', { name: 'File', exact: true }).hover();
+		assert.deepEqual(
+			(await page.getByRole('menu', { name: 'File' }).getByRole('menuitem').allInnerTexts()).map((t) => t.split('\n')[0].trim()),
+			['New', 'Open', 'Save', 'Save As']
+		);
+		await page.mouse.move(5, 600);
+		assert.equal(await page.getByRole('menu', { name: 'File' }).count(), 0, 'leaving closes it');
+		// A click opens it too (keyboard and touch); Escape closes it.
+		await page.getByRole('button', { name: 'File', exact: true }).click();
+		assert.equal(await page.getByRole('menu', { name: 'File' }).count(), 1, 'a click opens it');
+		await page.keyboard.press('Escape');
+		assert.equal(await page.getByRole('menu', { name: 'File' }).count(), 0, 'Escape closes it');
+		// Recording never changes the transport's width, so it never changes the layout.
+		const tw = async () => (await box('.transport')).width;
+		const before = await tw();
+		for (const r of ['count-in', 'recording']) {
+			await page.evaluate((r) => (window.sos.app.recording = r), r);
+			await page.waitForTimeout(50);
+			assert.equal(await tw(), before, `same width while ${r}`);
+		}
+		await page.evaluate(() => (window.sos.app.recording = false));
+		await page.setViewportSize({ width: 1440, height: 860 });
+		await page.waitForTimeout(150);
+		assert.equal(await page.getByRole('button', { name: 'Save As', exact: true }).count(), 1, 'buttons again when there is room');
 	});
 	await check('BPM field, help, select all', async () => {
 		const bpm = page.locator('input[type=number]').first();
