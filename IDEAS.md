@@ -7,7 +7,7 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | ----------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
 | [1. Mixer: play an audio file with the score](#1-mixer-play-an-audio-file-with-the-score) | Set aside; taken in by 6        | Real recordings drift from a fixed BPM   |
 | [2. FM / AM modulator](#2-fm--am-modulator)                                               | Built                           |                                          |
-| [3a. Built-in master effects](#3a-built-in-master-effects)                                | Partly built; the rest 3/10     | None big                                 |
+| [3a. Built-in master effects](#3a-built-in-master-effects)                                | Built                           | None big                                 |
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | Set aside. 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a and 4c built; 4b set aside | Instrument colours that clash or vanish on one background |
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes set aside | Art covering music or controls; licences for the art |
@@ -16,7 +16,7 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
-**The owner's plan, 2026-12-29:** build 4c (done), 3a and 7 now. 6 (the Record tab, which is the arrangement view described
+**The owner's plan, 2026-12-29:** build 4c (done), 3a (done) and 7 now. 6 (the Record tab, which is the arrangement view described
 under 6) comes later. Set aside: 1 (its audio lane lives in 6), 3b, 4b, and 5's painted scenes.
 
 ## 1. Mixer: play an audio file with the score
@@ -64,8 +64,8 @@ Built 2026-12-22, on the waveform synth only and before its filter. See [SPEC.md
 
 Partly built 2026-12-23: pedal, saturator and EQ, in a fixed order. See [SPEC.md](SPEC.md#effects).
 
-Still open: chorus, delay and reverb, and adding, removing and reordering effects. That list could later be reused for VST3
-effects.
+Chorus, delay and reverb, and adding, removing and reordering effects: **built 2026-12-29**; see SPEC.md (Effects).
+That list could later be reused for VST3 effects.
 
 ## 3b. VST3 instrument and effects
 

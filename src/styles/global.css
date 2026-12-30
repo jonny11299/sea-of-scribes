@@ -125,6 +125,9 @@
 	--fx-pedal: #d62f2f;
 	--fx-saturator: #c8650a;
 	--fx-eq: #1c1c1e;
+	--fx-chorus: #7a3fd1;
+	--fx-delay: #1f6fd1;
+	--fx-reverb: #11866a;
 	--fx-off: #8b8b8b;
 	--fx-eq-screen: var(--screen);
 	--fx-eq-screen-edge: var(--screen-edge);
@@ -266,6 +269,9 @@
 	--fx-pedal: #ff4747;
 	--fx-saturator: #ff9d3c;
 	--fx-eq: #f1efe9;
+	--fx-chorus: #b98aff;
+	--fx-delay: #55a8ff;
+	--fx-reverb: #3fdcb0;
 	--fx-off: #6b6b6b;
 	--fx-eq-screen-text: var(--screen-text);
 	--fx-eq-screen-shadow: var(--screen-shadow);
@@ -380,6 +386,9 @@
 	--fx-pedal: #d8321f;
 	--fx-saturator: #b2600c;
 	--fx-eq: #2a2219;
+	--fx-chorus: #6a3fa8;
+	--fx-delay: #2a5fa8;
+	--fx-reverb: #1c7259;
 }
 
 [data-theme='papyrus'] {

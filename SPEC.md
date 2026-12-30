@@ -536,11 +536,16 @@ The waveform synth has an FM / AM modulator between its oscillator and its filte
 
 ### Effects
 
-Below the sampler on the Synth Engine page, acting on the waveform synth and sampler together, before the limiter. Stacked in signal order, each with its own switch and colour, grey while off. Off by default; saved with the song in `synth.json`.
+Below the sampler on the Synth Engine page, acting on the waveform synth and sampler together, before the limiter. Stacked in signal order, each with its own switch and colour, grey while off. Off by default; saved with the song in `synth.json`, the chain's order included.
+
+**The chain** (built 2026-12-29, IDEAS 3a): a sound starts with Pedal, Saturator and EQ in it, as before. Each effect's header has ↑ and ↓ (earlier or later in the chain) and × (take it out); the header is also a handle to drag it to another place, with a line showing where it will land. Below the stack, **Add** buttons put any effect not in the chain at the end, switched on. Each kind is in the chain at most once. An effect taken out keeps its settings, so adding it back brings them back (synth edits have no undo). With nothing in the chain the sound goes straight through.
 
 1. **Pedal (red):** Overdrive, Distortion or Fuzz, with Gain, Bass, Mid (at 500 Hz, 1 or 2 kHz), Treble, Sub, Output, Mix and Volume. After Ableton's Pedal.
 2. **Saturator (orange):** eight curves (Tube, Soft clip, Hard clip, Diode, Lin fold, Sine fold, Rectify, Crush), Drive, Output, Mix and Volume. A filter before or after the curve, as in Serum's distortion; Color and a soft clip on the output, as in Ableton's Saturator.
 3. **EQ (off-white in the dark theme, near-black in the light ones, each on its theme's screen):** seven sections, left to right: high-pass, low shelf, three mid bands with variable Q, high shelf, low-pass. The high- and low-pass have their own switch (off by default), a cutoff and a resonance, at 12 dB an octave.
+4. **Chorus (violet):** two copies of the sound, each delayed a few ms with the delay swayed by a slow wave (a quarter turn apart), one to each side. Rate (0.05–8 Hz), Depth, Delay (2–30 ms: short is a chorus, very short a flanger), Feedback (up to 90%), Width, Mix and Volume. Its screen draws the two copies' sway over two seconds.
+5. **Delay (blue):** echoes. **Sync** (on by default) sets the time as a note value at the song's tempo, 1/1 to 1/32, straight, dotted or triplet (1/8 dotted to begin with); off, a Time knob (1 ms–2 s). Feedback (up to 95%), **Ping-pong** (the echoes bounce left and right), a Low cut and a High cut that each echo goes through again, Mix and Volume. A line under the screen says the time ("1/8 dotted at 120 BPM: 375 ms"). The tempo is the selected measure's, where playback starts; a tempo change later in the song doesn't move it. Never longer than 5 s. Its screen draws the echoes as bars.
+6. **Reverb (green):** a room: Decay (0.2–12 s to fall 60 dB), Pre-delay (0–250 ms), Damping (how much faster the highs die away), Width (mono to wide), a Low cut and a High cut on what goes in, Mix and Volume. The room is made by the app (filtered noise dying away; the same every time) and convolved; it is remade only when Decay, Damping or Width change, and fades in over the old one. Its screen draws the level falling over time, lows solid and highs dashed.
 
 ### Instruments
 

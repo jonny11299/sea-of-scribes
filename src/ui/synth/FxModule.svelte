@@ -1,5 +1,8 @@
 <script lang="ts">
-	/** One effect in the stack: a coloured header with its power button, and its controls. Grey while off. */
+	/**
+	 * One effect in the stack: a coloured header with its power button, and its controls. Grey while off. The header
+	 * also moves it up or down the chain, removes it, and is the handle to drag it to another place.
+	 */
 	import type { Snippet } from 'svelte';
 
 	let {
@@ -7,7 +10,13 @@
 		color,
 		on,
 		light = false,
+		first = false,
+		last = false,
 		ontoggle,
+		onmove,
+		onremove,
+		ondragstart,
+		ondragend,
 		children
 	}: {
 		title: string;
@@ -16,7 +25,15 @@
 		on: boolean;
 		/** Uses the EQ's own screen colours (pale in light themes). */
 		light?: boolean;
+		/** First or last in the chain: it can't move further that way. */
+		first?: boolean;
+		last?: boolean;
 		ontoggle: () => void;
+		/** −1 earlier in the chain, +1 later. */
+		onmove?: (by: -1 | 1) => void;
+		onremove?: () => void;
+		ondragstart?: (e: DragEvent) => void;
+		ondragend?: () => void;
 		children: Snippet;
 	} = $props();
 </script>
@@ -28,7 +45,17 @@
 	style:--glow={on ? `var(${color})` : 'var(--fx-off)'}
 	aria-label={title}
 >
-	<header>
+	<header
+		role="presentation"
+		draggable={!!ondragstart}
+		ondragstart={(e) => {
+			// Only the header itself drags, not a knob or button in it.
+			if ((e.target as HTMLElement).closest('button')) return e.preventDefault();
+			ondragstart?.(e);
+		}}
+		{ondragend}
+		title={ondragstart ? `Drag to move the ${title} in the chain` : undefined}
+	>
 		<button
 			class="power"
 			aria-pressed={on}
@@ -39,6 +66,23 @@
 			⏻
 		</button>
 		<h3>{title}</h3>
+		{#if onmove || onremove}
+			<div class="tools">
+				{#if onmove}
+					<button class="tool" aria-label="Move {title} earlier" title="Earlier in the chain" disabled={first} onclick={() => onmove(-1)}
+						>↑</button
+					>
+					<button class="tool" aria-label="Move {title} later" title="Later in the chain" disabled={last} onclick={() => onmove(1)}
+						>↓</button
+					>
+				{/if}
+				{#if onremove}
+					<button class="tool" aria-label="Remove {title}" title="Take the {title} out of the chain (Add brings it back as it was)" onclick={onremove}
+						>×</button
+					>
+				{/if}
+			</div>
+		{/if}
 	</header>
 	<div class="controls" title={on ? '' : `${title} off: set it up here, then switch it on`}>
 		{@render children()}
@@ -73,8 +117,26 @@
 		border-left: var(--space-3xs) solid var(--glow);
 		transition: background 0.15s;
 	}
+	header[draggable='true'] {
+		cursor: grab;
+	}
 	h3 {
 		color: var(--text);
+	}
+	.tools {
+		display: flex;
+		gap: var(--space-3xs);
+	}
+	.tool {
+		width: 1.9em;
+		height: 1.9em;
+		padding: 0;
+		line-height: 1;
+		border-color: color-mix(in srgb, var(--glow) 50%, transparent);
+		background: transparent;
+	}
+	.tool:disabled {
+		opacity: 0.35;
 	}
 	.power {
 		width: 2.2em;

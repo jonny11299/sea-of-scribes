@@ -1,6 +1,7 @@
 /**
- * The effects' settings and maths: pedal → saturator → EQ. Plain data and functions (no Web Audio here), shared
- * by the audio chain (fxChain.ts), the drawings and the tests, so the picture is what you hear.
+ * The effects' settings and maths. Plain data and functions (no Web Audio here), shared by the audio chain
+ * (fxChain.ts), the drawings and the tests, so the picture is what you hear. The sound goes through the effects in
+ * `order`; each kind is in the chain at most once.
  */
 
 export type PedalType = 'overdrive' | 'distortion' | 'fuzz';
@@ -8,7 +9,17 @@ export type SatCurve =
 	'tube' | 'soft' | 'hard' | 'diode' | 'linfold' | 'sinefold' | 'rectify' | 'crush';
 export type SatFilterPlace = 'off' | 'pre' | 'post';
 export type SatFilterType = 'lowpass' | 'bandpass' | 'highpass';
-export type FxId = 'pedal' | 'saturator' | 'eq';
+export type FxId = 'pedal' | 'saturator' | 'eq' | 'chorus' | 'delay' | 'reverb';
+/** Every kind, in the order the Add buttons list them. */
+export const FX_IDS: FxId[] = ['pedal', 'saturator', 'eq', 'chorus', 'delay', 'reverb'];
+export const FX_NAMES: Record<FxId, string> = {
+	pedal: 'Pedal',
+	saturator: 'Saturator',
+	eq: 'EQ',
+	chorus: 'Chorus',
+	delay: 'Delay',
+	reverb: 'Reverb'
+};
 
 export interface Pedal {
 	on: boolean;
@@ -73,10 +84,73 @@ export const RES_MIN = 0.5;
 export const RES_MAX = 12;
 export const RES_FLAT = Math.SQRT1_2;
 
+/** Two copies of the sound, each delayed a little and swayed by a slow wave, one to each side. */
+export interface Chorus {
+	on: boolean;
+	/** The sway's speed, Hz. */
+	rate: number;
+	/** How far the delay sways, 0–1 (of CHORUS_SWAY_MS). */
+	depth: number;
+	/** The delay the sway is centred on, ms. */
+	delay: number;
+	/** Fed back into itself, 0–CHORUS_FEEDBACK_MAX: a metallic, flanger-like ring. */
+	feedback: number;
+	/** 0 both copies in the middle, 1 one hard left and one hard right. */
+	width: number;
+	mix: number;
+	/** dB, on the whole effect, after Mix. */
+	volume: number;
+}
+
+export type DelayNote = 1 | 2 | 4 | 8 | 16 | 32;
+export type DelayFeel = 'straight' | 'dotted' | 'triplet';
+/** Echoes: a time in ms, or a note value at the song's tempo. Each echo goes through the low and high cut again. */
+export interface Delay {
+	on: boolean;
+	sync: boolean;
+	/** ms, when not synced. */
+	time: number;
+	/** When synced: a whole note (1) to a 32nd (32), straight, dotted or a triplet. */
+	note: DelayNote;
+	feel: DelayFeel;
+	/** How much of each echo comes back, 0–DELAY_FEEDBACK_MAX. */
+	feedback: number;
+	/** Echoes bounce between left and right. */
+	pingPong: boolean;
+	/** Hz: the echoes lose what's below lowCut and above highCut, more with each repeat. */
+	lowCut: number;
+	highCut: number;
+	mix: number;
+	volume: number;
+}
+
+/** A room: echoes too close together to hear apart, dying away over `decay`. */
+export interface Reverb {
+	on: boolean;
+	/** Seconds to fall 60 dB. */
+	decay: number;
+	/** ms before the room answers. */
+	preDelay: number;
+	/** 0–1: how much faster the highs die away than the lows. */
+	damping: number;
+	/** 0 mono, 1 wide. */
+	width: number;
+	/** Hz, on what goes into the room. */
+	lowCut: number;
+	highCut: number;
+	mix: number;
+	volume: number;
+}
+
 export interface Fx {
 	pedal: Pedal;
 	saturator: Saturator;
 	eq: Eq;
+	chorus: Chorus;
+	delay: Delay;
+	reverb: Reverb;
+	/** The effects in the chain, in the order the sound goes through them. Settings of the others are kept. */
+	order: FxId[];
 }
 
 export const TONE_RANGE = 12;
@@ -88,6 +162,23 @@ export const EQ_RANGE = 15;
 export const Q_MIN = 0.3;
 export const Q_MAX = 12;
 export const MID_FREQS = [500, 1000, 2000];
+export const CHORUS_SWAY_MS = 6;
+export const CHORUS_DELAY_MIN = 2;
+export const CHORUS_DELAY_MAX = 30;
+export const CHORUS_RATE_MIN = 0.05;
+export const CHORUS_RATE_MAX = 8;
+export const CHORUS_FEEDBACK_MAX = 0.9;
+export const DELAY_MIN_MS = 1;
+export const DELAY_MAX_MS = 2000;
+/** The longest echo the chain can make (a synced whole note at 48 BPM). */
+export const DELAY_LIMIT_S = 5;
+export const DELAY_FEEDBACK_MAX = 0.95;
+export const DELAY_NOTES: DelayNote[] = [1, 2, 4, 8, 16, 32];
+export const REVERB_DECAY_MIN = 0.2;
+export const REVERB_DECAY_MAX = 12;
+export const REVERB_PREDELAY_MAX = 250;
+/** The effects a new sound starts with (all off): the three there were before effects could be added. */
+export const START_ORDER: FxId[] = ['pedal', 'saturator', 'eq'];
 
 export function defaultFx(): Fx {
 	const band = (type: EqBandType, freq: number, q = 1): EqBand => ({ type, freq, gain: 0, q });
@@ -127,8 +218,92 @@ export function defaultFx(): Fx {
 				band('highshelf', 8000),
 				{ ...band('lowpass', 16000, RES_FLAT), on: false }
 			]
-		}
+		},
+		chorus: { on: false, rate: 0.8, depth: 0.5, delay: 12, feedback: 0, width: 1, mix: 0.5, volume: 0 },
+		delay: {
+			on: false,
+			sync: true,
+			time: 350,
+			note: 8,
+			feel: 'dotted',
+			feedback: 0.35,
+			pingPong: false,
+			lowCut: 200,
+			highCut: 6000,
+			mix: 0.3,
+			volume: 0
+		},
+		reverb: {
+			on: false,
+			decay: 2.2,
+			preDelay: 20,
+			damping: 0.5,
+			width: 1,
+			lowCut: 150,
+			highCut: 9000,
+			mix: 0.3,
+			volume: 0
+		},
+		order: [...START_ORDER]
 	};
+}
+
+/** An echo's length in seconds: the time knob, or the note value at `bpm`. Never longer than DELAY_LIMIT_S. */
+export function delaySeconds(d: Delay, bpm: number): number {
+	const s = d.sync ? (60 / bpm) * (4 / d.note) * (d.feel === 'dotted' ? 1.5 : d.feel === 'triplet' ? 2 / 3 : 1) : d.time / 1000;
+	return Math.min(DELAY_LIMIT_S, Math.max(DELAY_MIN_MS / 1000, s));
+}
+
+/** The note value as written: 1/8, 1/8 dotted (1/8.), 1/8 triplet (1/8T). */
+export function delayNoteName(d: Pick<Delay, 'note' | 'feel'>): string {
+	return `1/${d.note}${d.feel === 'dotted' ? '.' : d.feel === 'triplet' ? 'T' : ''}`;
+}
+
+/** A small, repeatable random sequence (mulberry32), so a reverb sounds the same every time it is built. */
+function random(seed: number) {
+	let a = seed >>> 0;
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/** How long the reverb's response is: until it has fallen 60 dB, and a little more. */
+export const reverbLength = (decay: number) => decay * 1.1 + 0.05;
+
+/**
+ * The reverb's impulse response, left and right: noise falling 60 dB over `decay`, its highs dying faster as
+ * `damping` rises (a filter that closes over time), the two sides different noise blended toward mono as `width`
+ * falls. The first few ms swell in, so the attack isn't a click.
+ */
+export function reverbImpulse(r: Pick<Reverb, 'decay' | 'damping' | 'width'>, sampleRate: number): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
+	const n = Math.max(1, Math.round(reverbLength(r.decay) * sampleRate));
+	const sides = [random(1), random(2)].map((rand) => {
+		const out = new Float32Array(n);
+		let low = 0;
+		for (let i = 0; i < n; i++) {
+			const t = i / sampleRate;
+			// The filter's cutoff: from 16 kHz down toward 600 Hz over the decay, faster with more damping.
+			const cutoff = 600 + 15400 * Math.exp((-t / r.decay) * 8 * r.damping);
+			const k = 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate);
+			low += k * (rand() * 2 - 1 - low);
+			const swell = Math.min(1, t / 0.004);
+			out[i] = low * Math.pow(10, (-3 * t) / r.decay) * swell;
+		}
+		return out;
+	});
+	const [l, rr] = sides;
+	const w = Math.max(0, Math.min(1, r.width));
+	for (let i = 0; i < n; i++) {
+		const mid = (l[i] + rr[i]) / 2;
+		const side = ((l[i] - rr[i]) / 2) * w;
+		l[i] = mid + side;
+		rr[i] = mid - side;
+	}
+	return [l, rr];
 }
 
 /** Saved effects from an older song: fills in anything missing. */
@@ -136,8 +311,14 @@ export function migrateFx(raw: unknown): Fx {
 	const d = defaultFx();
 	if (!raw || typeof raw !== 'object') return d;
 	const r = raw as Partial<Fx>;
+	const order = Array.isArray(r.order) ? r.order.filter((id, i, all): id is FxId => FX_IDS.includes(id) && all.indexOf(id) === i) : d.order;
 	return {
 		pedal: { ...d.pedal, ...r.pedal },
+		chorus: { ...d.chorus, ...r.chorus },
+		delay: { ...d.delay, ...r.delay },
+		reverb: { ...d.reverb, ...r.reverb },
+		// Songs from before effects could be added had the first three, in this order.
+		order,
 		saturator: {
 			...d.saturator,
 			...r.saturator,

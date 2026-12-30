@@ -376,6 +376,8 @@ export class Engine {
 	private mix = { gain: 1, pan: 0 };
 	private bus!: Record<SynthId, GainNode>;
 	private fx: FxChain | null = null;
+	/** The song's tempo, for a delay synced to note values. */
+	private tempo = 120;
 	private voices: Voice[] = [];
 	private mono: Record<SynthId, MonoState> = {
 		wave: { held: [], voice: null },
@@ -410,6 +412,7 @@ export class Engine {
 			sampler: new GainNode(ctx, { gain: 0 })
 		};
 		this.fx = new FxChain(ctx, this.patch.fx);
+		this.fx.setTempo(this.tempo);
 		this.fx.output.connect(limiter);
 		this.bus.wave.connect(this.fx.input);
 		this.bus.sampler.connect(this.fx.input);
@@ -419,6 +422,13 @@ export class Engine {
 
 	now(): number {
 		return this.ctx?.currentTime ?? 0;
+	}
+
+	/** The song's tempo (BPM), for a delay synced to note values. */
+	setTempo(bpm: number) {
+		if (bpm === this.tempo) return;
+		this.tempo = bpm;
+		this.fx?.setTempo(bpm);
 	}
 
 	/** The mixer: level as a gain (0 when muted) and pan −1 (left) … 1 (right). Not part of the sound (patch). */

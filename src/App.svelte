@@ -9,7 +9,7 @@
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
 	import SynthWindow from './ui/synth/SynthWindow.svelte';
-	import { initSynth, selectSound, applyMix } from './ui/synth/synth.svelte';
+	import { initSynth, selectSound, applyMix, setTempo } from './ui/synth/synth.svelte';
 	import { player } from './ui/player';
 	import InstrumentTabs from './ui/InstrumentTabs.svelte';
 	import { INSTRUMENT_COLORS } from './engine/model';
@@ -49,6 +49,9 @@
 		selectSound(t.id);
 		const c = (t.color ?? ed.part) % INSTRUMENT_COLORS;
 		applyMix();
+		// A synced delay follows the tempo where playback starts: the selected measure's.
+		const [m] = ed.selectedMeasures();
+		setTempo(ed.resolved()[Math.min(m, ed.track.measures.length - 1)]?.bpm ?? 120);
 		player.setGuitarVolume();
 		const root = document.documentElement.style;
 		if (c === 0) root.removeProperty('--glow');

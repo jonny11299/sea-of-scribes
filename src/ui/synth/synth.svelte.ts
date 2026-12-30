@@ -79,6 +79,7 @@ function soundFor(trackId: string): PartSound {
 	if (!ps) {
 		const patch = defaultPatch();
 		ps = { patch, slots: newSlots(), engine: new Engine(structuredClone(patch)), loads: [0, 0, 0] };
+		ps.engine.setTempo(tempo);
 		sounds.set(trackId, ps);
 		apply(ps);
 		ps.patch.sampler.slots.forEach((_, i) => void refreshSlot(i, ps));
@@ -104,6 +105,13 @@ export const playback = new Playback(
 	},
 	() => [...sounds.values()].map((s) => s.engine)
 );
+
+let tempo = 120;
+/** The song's tempo onto every part's engine (a synced delay follows it). */
+export function setTempo(bpm: number) {
+	tempo = bpm;
+	for (const s of new Set([first, ...sounds.values()])) s.engine.setTempo(bpm);
+}
 
 /** The mixer's levels and pans, onto every part's engine. */
 export function applyMix() {

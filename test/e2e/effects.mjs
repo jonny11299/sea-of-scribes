@@ -30,7 +30,7 @@ const run = (change, { freq = 200, amp = 0.25, multiples = [1], later } = {}) =>
 			const RATE = 48000;
 			const merge = (a, b) => {
 				for (const k in b)
-					if (b[k] && typeof b[k] === 'object') merge(a[k], b[k]);
+					if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) merge(a[k], b[k]);
 					else a[k] = b[k];
 				return a;
 			};
@@ -195,6 +195,97 @@ for (const freq of [40, 60, 300, 420, 1000, 3500, 12000]) {
 	);
 	near(db((await run({ eq }, { freq })).levels[0]), drawn, `EQ at ${freq} Hz`, 0.1);
 }
+
+// ---- chorus, delay, reverb, and the order of the chain ----
+const START = ['pedal', 'saturator', 'eq'];
+near((await run({ chorus: { on: true, mix: 0 }, order: [...START, 'chorus'] })).levels[0], 1, 'chorus fully dry');
+near((await run({ chorus: { on: true, mix: 1, depth: 0 }, order: ['chorus'] })).levels[0], 1, 'a still chorus only delays', 0.03);
+assert.ok(
+	(await run({ chorus: { on: true, mix: 1, depth: 1, rate: 3 }, order: ['chorus'] })).levels[0] < 0.8,
+	'a swaying chorus moves the pitch'
+);
+near((await run({ chorus: { on: true, mix: 1 } })).levels[0], 1, 'an effect not in the chain does nothing', 0.001);
+/**
+ * A click at 0.1 s through the effects (stereo). Returns each side's level in 10 ms windows, and the time of the
+ * loudest window after `after` seconds. `tempo` is given to the chain before rendering.
+ */
+const click = (change, { seconds = 1.5, tempo } = {}) =>
+	lab.evaluate(
+		async ({ change, seconds, tempo }) => {
+			const { FxChain } = await import('/src/audio/fxChain.ts');
+			const { defaultFx } = await import('/src/audio/fx.ts');
+			const RATE = 48000;
+			const merge = (a, b) => {
+				for (const k in b)
+					if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) merge(a[k], b[k]);
+					else a[k] = b[k];
+				return a;
+			};
+			const ctx = new OfflineAudioContext(2, RATE * seconds, RATE);
+			const buffer = new AudioBuffer({ length: RATE, sampleRate: RATE, numberOfChannels: 1 });
+			buffer.getChannelData(0)[RATE / 10] = 1;
+			const src = new AudioBufferSourceNode(ctx, { buffer });
+			const chain = new FxChain(ctx, merge(defaultFx(), change));
+			if (tempo) chain.setTempo(tempo);
+			src.connect(chain.input);
+			chain.output.connect(ctx.destination);
+			src.start(0);
+			const out = await ctx.startRendering();
+			return [0, 1].map((c) => {
+				const d = out.getChannelData(c);
+				const w = RATE / 100;
+				return Array.from({ length: Math.floor(d.length / w) }, (_, i) => {
+					let e = 0;
+					for (let j = i * w; j < (i + 1) * w; j++) e += d[j] * d[j];
+					return Math.sqrt(e);
+				});
+			});
+		},
+		{ change, seconds, tempo }
+	);
+const peakAfter = (side, from) => {
+	let at = from;
+	for (let i = from; i < side.length; i++) if (side[i] > side[at]) at = i;
+	return at;
+};
+const echo = { on: true, sync: false, time: 250, feedback: 0.5, mix: 1, lowCut: 20, highCut: 20000 };
+{
+	const [l, r] = await click({ delay: echo, order: ['delay'] });
+	assert.equal(peakAfter(l, 20), 35, 'first echo 250 ms after the click');
+	assert.equal(peakAfter(l, 45), 60, 'then another');
+	near(db(l[60] / l[35]), db(0.5), 'each echo at the feedback level', 1.5);
+	assert.ok(l[10] < l[35] / 100, 'mix 1: no dry click');
+	near(db(r[35] / l[35]), 0, 'straight: both sides alike', 0.5);
+}
+{
+	const [l, r] = await click({ delay: { ...echo, pingPong: true }, order: ['delay'] });
+	assert.ok(l[35] > 10 * r[35], 'ping-pong: the first echo on the left');
+	assert.ok(r[60] > 10 * l[60], 'the second on the right');
+}
+{
+	const [l] = await click({ delay: { ...echo, sync: true, note: 4, feel: 'straight' }, order: ['delay'] }, { seconds: 2, tempo: 60 });
+	assert.equal(peakAfter(l, 20), 110, 'synced: a quarter note at 60 BPM is a second');
+}
+{
+	const room = { on: true, decay: 1, preDelay: 50, mix: 1, lowCut: 20, highCut: 20000 };
+	const [l, r] = await click({ reverb: room, order: ['reverb'] }, { seconds: 2 });
+	assert.ok(l[12] < l[17] / 30, 'nothing until the pre-delay is over');
+	const early = l[17];
+	near(db(l[100] / early), -60 * (0.85 / 1), 'the room dies away over its decay', 8);
+	assert.ok(Math.abs(l[30] - r[30]) > 0.05 * l[30], 'wide: the sides differ');
+	const [off] = await click({ reverb: { ...room, on: false }, order: ['reverb'] }, { seconds: 2 });
+	assert.ok(off[60] < 1e-6, 'switched off, no tail');
+}
+// The order is the order: clipping after a low-pass makes highs again; clipping before it doesn't.
+const lowThenClip = (order) =>
+	run(
+		{ saturator: { on: true, curve: 'hard', drive: 36 }, eq: { on: true, bands: { 6: { on: true, freq: 300 } } }, order },
+		{ amp: 0.5, multiples: [5] }
+	);
+assert.ok(
+	(await lowThenClip(['eq', 'saturator'])).levels[0] > 10 * (await lowThenClip(['saturator', 'eq'])).levels[0],
+	'effects run in the chain order'
+);
 await lab.close();
 
 // ---- page ----
@@ -315,6 +406,46 @@ assert.ok(saved.pedal.on && saved.saturator.on && saved.eq.on);
 assert.ok(saved.eq.bands[3].freq > 1200 && saved.eq.bands[3].gain > 3, 'dragging moves the band');
 assert.ok(saved.eq.bands[3].q > 1, 'scrolling narrows it');
 assert.ok(saved.eq.bands[0].on && saved.eq.bands[0].freq > 40 && saved.eq.bands[0].gain === 0, 'the high-pass moved, with no gain');
+assert.deepEqual(saved.order, ['pedal', 'saturator', 'eq']);
+
+// ---- the chain: add, move, drag, remove ----
+const chain = () => effects.locator('.fx h3').allTextContents();
+const adder = effects.getByRole('group', { name: 'Add an effect' });
+assert.deepEqual(await adder.getByRole('button').allTextContents(), ['+ Chorus', '+ Delay', '+ Reverb']);
+for (const n of ['Chorus', 'Delay', 'Reverb']) await adder.getByRole('button', { name: `+ ${n}` }).click();
+assert.deepEqual(await chain(), ['Pedal', 'Saturator', 'EQ', 'Chorus', 'Delay', 'Reverb'], 'added at the end');
+assert.equal(await adder.count(), 0, 'nothing left to add');
+assert.equal(await effects.getByRole('button', { name: 'Reverb on' }).getAttribute('aria-pressed'), 'true', 'added switched on');
+assert.ok(await effects.getByText('1/8 dotted at 120 BPM: 375 ms').isVisible(), 'the delay says its time');
+await effects.getByRole('button', { name: 'Move Reverb earlier' }).click();
+assert.deepEqual(await chain(), ['Pedal', 'Saturator', 'EQ', 'Chorus', 'Reverb', 'Delay']);
+assert.ok(await effects.getByRole('button', { name: 'Move Pedal earlier' }).isDisabled(), 'the first can only go later');
+assert.ok(await effects.getByRole('button', { name: 'Move Delay later' }).isDisabled(), 'the last can only go earlier');
+// Drag the pedal by its header into the lower half of the last effect: it goes to the end. The drag's events are
+// sent directly (a mouse drag across a page that scrolls under it is unreliable in a headless browser).
+const last = effects.locator('.place').last();
+await last.scrollIntoViewIfNeeded();
+const lastBox = await last.boundingBox();
+const transfer = await page.evaluateHandle(() => new DataTransfer());
+const pedalHeader = effects.getByRole('region', { name: 'Pedal', exact: true }).locator('header');
+await pedalHeader.dispatchEvent('dragstart', { dataTransfer: transfer });
+await last.dispatchEvent('dragover', { dataTransfer: transfer, clientX: lastBox.x + 40, clientY: lastBox.y + lastBox.height - 10 });
+assert.equal(await last.evaluate((e) => e.classList.contains('drop-after')), true, 'a line shows where it will land');
+await last.dispatchEvent('drop', { dataTransfer: transfer, clientX: lastBox.x + 40, clientY: lastBox.y + lastBox.height - 10 });
+await pedalHeader.dispatchEvent('dragend', { dataTransfer: transfer });
+await settle();
+assert.deepEqual(await chain(), ['Saturator', 'EQ', 'Chorus', 'Reverb', 'Delay', 'Pedal'], 'dragged to the end');
+await effects.getByRole('button', { name: 'Remove Saturator' }).click();
+assert.deepEqual(await chain(), ['EQ', 'Chorus', 'Reverb', 'Delay', 'Pedal']);
+assert.deepEqual(await adder.getByRole('button').allTextContents(), ['+ Saturator'], 'and can be added again');
+await page.getByRole('button', { name: 'Save', exact: true }).click();
+await page.waitForFunction(() => JSON.parse(window.saved['synth.json']).fx.order.length === 5);
+const again = JSON.parse(await page.evaluate(() => window.saved['synth.json'])).fx;
+assert.deepEqual(again.order, ['eq', 'chorus', 'reverb', 'delay', 'pedal'], 'the order is saved');
+assert.equal(again.saturator.curve, 'sinefold', 'a removed effect keeps its settings');
+await adder.getByRole('button', { name: '+ Saturator' }).click();
+assert.equal(await effects.getByRole('region', { name: 'Saturator', exact: true }).getByRole('button', { name: 'Sine fold' }).getAttribute('aria-pressed'), 'true', 'and has them again when added back');
+if (process.env.SHOT) await effects.screenshot({ path: `${process.env.SHOT}/fx-chain.png` });
 
 for (const width of [1000, 720]) {
 	await page.setViewportSize({ width, height: 1250 });

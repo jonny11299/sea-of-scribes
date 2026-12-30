@@ -164,3 +164,10 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Project name — top bar — renaming no longer renames the folder; the next Save (desktop) asks: Save as New Project, Rename Existing Project, or Cancel — bugs pass
 - Charcoal and Silverpoint theme cards — Settings › Appearance — greyscale themes, dark and light — bugs pass
 - File menu button — top bar, beside Export, in narrow windows only (in place of New, Open, Save, Save As) — hover or click opens it; New, Open, Save, Save As with their shortcuts; leave or Escape closes it — top bar layout
+- ↑ / ↓ in an effect's header — Synth Engine › Effects — move it earlier or later in the chain; disabled at the ends — effects chain
+- × in an effect's header — Synth Engine › Effects — takes it out of the chain (its settings are kept) — effects chain
+- Drag an effect's header — Synth Engine › Effects — moves it to where the line shows — effects chain
+- + Chorus / + Delay / + Reverb (and + Pedal, + Saturator, + EQ once taken out) — below the effects — puts it at the end of the chain, switched on — effects chain
+- Chorus: Rate, Depth, Delay, Feedback, Width, Mix, Volume knobs — new effect — effects chain
+- Delay: Sync and Ping-pong checkboxes; note 1/1–1/32 and Straight / Dotted / Triplet buttons (synced); Time knob (not synced); Feedback, Low cut, High cut, Mix, Volume knobs — new effect — effects chain
+- Reverb: Decay, Pre-delay, Damping, Width, Low cut, High cut, Mix, Volume knobs — new effect — effects chain

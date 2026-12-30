@@ -15,7 +15,7 @@ import {
 	tuneForRoot,
 	modLevel
 } from '../src/audio/patch';
-import { bandDb, defaultFx, pedalShape, satShape } from '../src/audio/fx';
+import { bandDb, defaultFx, delaySeconds, migrateFx, pedalShape, reverbImpulse, satShape, START_ORDER } from '../src/audio/fx';
 import { fileNameFor } from '../src/ui/synth/library';
 import { parseTags, readPresetFile, writePresetFile } from '../src/ui/synth/presetFile';
 import { used } from '../src/ui/synth/recent';
@@ -201,6 +201,55 @@ describe('effects', () => {
 		expect(p.fx.eq.bands).toHaveLength(7);
 		expect(p.fx.eq.bands[0]).toMatchObject({ type: 'highpass', on: true, freq: 80 });
 		expect(p.fx.eq.bands[1]).toMatchObject({ type: 'lowshelf', gain: 4, freq: 100 });
+	});
+	it('start with pedal, saturator and EQ in the chain; an order saved with the song is kept, without repeats or unknowns', () => {
+		expect(defaultFx().order).toEqual(['pedal', 'saturator', 'eq']);
+		expect(migrate({ wave: { wave: 'square' } }).fx.order).toEqual(START_ORDER);
+		expect(migrateFx({ order: ['reverb', 'eq', 'reverb', 'flanger', 'pedal'] }).order).toEqual(['reverb', 'eq', 'pedal']);
+		expect(migrateFx({ order: [] }).order).toEqual([]);
+		const p = migrateFx({ delay: { feedback: 0.6 }, reverb: { decay: 5 } });
+		expect(p.delay).toMatchObject({ feedback: 0.6, sync: true, note: 8 });
+		expect(p.reverb).toMatchObject({ decay: 5, mix: 0.3 });
+		expect(p.chorus).toEqual(defaultFx().chorus);
+	});
+	it('a synced delay is its note value at the tempo; unsynced, the time knob; never past five seconds', () => {
+		const d = { ...defaultFx().delay, note: 4 as const, feel: 'straight' as const };
+		expect(delaySeconds(d, 120)).toBeCloseTo(0.5);
+		expect(delaySeconds({ ...d, feel: 'dotted' }, 120)).toBeCloseTo(0.75);
+		expect(delaySeconds({ ...d, note: 8, feel: 'triplet' }, 120)).toBeCloseTo(1 / 6);
+		expect(delaySeconds({ ...d, note: 1 }, 30)).toBe(5);
+		expect(delaySeconds({ ...d, sync: false, time: 333 }, 120)).toBeCloseTo(0.333);
+	});
+	it("a reverb's response falls 60 dB over its decay, the highs faster with damping, and narrows with width", () => {
+		const rate = 16000;
+		const rms = (x: Float32Array, from: number, to: number) => {
+			let e = 0;
+			for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) e += x[i] * x[i];
+			return Math.sqrt(e / (to - from) / rate);
+		};
+		const [l, r] = reverbImpulse({ decay: 1, damping: 0, width: 1 }, rate);
+		const db = 20 * Math.log10(rms(l, 0.95, 1.0) / rms(l, 0.0, 0.05));
+		expect(db).toBeGreaterThan(-66);
+		expect(db).toBeLessThan(-54);
+		expect(Array.from(l.slice(1000, 1100))).not.toEqual(Array.from(r.slice(1000, 1100)));
+		const [m1, m2] = reverbImpulse({ decay: 1, damping: 0, width: 0 }, rate);
+		expect(Array.from(m1.slice(1000, 1100))).toEqual(Array.from(m2.slice(1000, 1100)));
+		// Damped: late on, little is left above a few kHz, so neighbouring samples move together.
+		const smooth = (x: Float32Array) => {
+			let d = 0;
+			let e = 0;
+			for (let i = rate * 0.6; i < rate * 0.7; i++) {
+				d += (x[i] - x[i - 1]) ** 2;
+				e += x[i] ** 2;
+			}
+			return d / e;
+		};
+		const [damped] = reverbImpulse({ decay: 1, damping: 1, width: 1 }, rate);
+		expect(smooth(damped)).toBeLessThan(smooth(l) / 3);
+		// The same room every time it is made.
+		expect(Array.from(reverbImpulse({ decay: 1, damping: 0.5, width: 1 }, rate)[0].slice(0, 50))).toEqual(
+			Array.from(reverbImpulse({ decay: 1, damping: 0.5, width: 1 }, rate)[0].slice(0, 50))
+		);
 	});
 	it('curves are silent at rest and stay within bounds', () => {
 		const sat = [
