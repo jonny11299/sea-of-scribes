@@ -22,6 +22,9 @@ npm run dist:mac   # packaged installers (electron-builder); dist:win on Windows
 holds the multi-sample instruments, made from long recordings of held notes by `python3 scripts/instruments.py
 [source folder]` (needs numpy and ffmpeg; the source WAVs go in the git-ignored `new-samples/multi-sample/`).
 
+The light themes' instrument colours are generated: after changing a theme's page or screen colours, or the neon
+palette, run `python3 scripts/inks.py` (no dependencies) to rewrite them in `src/styles/global.css`.
+
 `samples/odd-meters/` is a project folder (23/16 with nested tuplets, 17/16 with a tempo change) to open with Mod+O.
 
 ## Layout

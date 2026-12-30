@@ -198,6 +198,58 @@ for (const width of [720, 1100, 1800]) {
 await textSize().selectOption('110');
 await page.setViewportSize({ width: 1440, height: 1100 });
 
+// ---- instrument colours: readable on every theme's page and screens; the first eight apart in the light themes ----
+const inks = await page.evaluate(() => {
+	const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+	const rgb = (s) => {
+		c.clearRect(0, 0, 1, 1);
+		c.fillStyle = s;
+		c.fillRect(0, 0, 1, 1);
+		return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((x) => x / 255);
+	};
+	const probe = document.body.appendChild(document.createElement('div'));
+	const was = document.documentElement.dataset.theme;
+	const out = {};
+	for (const b of document.querySelectorAll('.themes button')) {
+		const t = b.dataset.theme;
+		document.documentElement.dataset.theme = t;
+		const get = (v) => {
+			probe.style.color = `var(${v})`;
+			return rgb(getComputedStyle(probe).color);
+		};
+		out[t] = {
+			backs: ['--bg', '--surface', '--sheet', '--screen'].map(get),
+			inst: Array.from({ length: 32 }, (_, i) => get(`--inst-${i + 1}`))
+		};
+	}
+	document.documentElement.dataset.theme = was;
+	probe.remove();
+	return out;
+});
+const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+const oklab = (c) => {
+	const [r, g, b] = c.map(lin);
+	const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+	const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+	const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+	return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+const distance = (a, b) => 100 * Math.hypot(...oklab(a).map((x, i) => x - oklab(b)[i]));
+const light = ['light', 'papyrus', 'heathermist', 'jade', 'mossbrook', 'silverpoint'];
+for (const [theme, { backs, inst }] of Object.entries(inks)) {
+	inst.forEach((c, i) => {
+		const worst = Math.min(...backs.map((b) => contrast(c, b)));
+		assert.ok(worst >= 3, `${theme}: instrument ${i + 1} is ${worst.toFixed(2)} : 1 on its page or screen`);
+	});
+	if (light.includes(theme))
+		for (let i = 0; i < 8; i++)
+			for (let j = i + 1; j < 8; j++)
+				assert.ok(distance(inst[i], inst[j]) >= 7.5, `${theme}: instruments ${i + 1} and ${j + 1} look alike`);
+}
+assert.equal(Object.keys(inks).length, 10);
+
 assert.deepEqual(problems, []);
 await browser.close();
 console.log('appearance: ok');

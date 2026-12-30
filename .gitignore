@@ -46,3 +46,6 @@ design/moodboard/
 
 # Source recordings for samples/instruments (scripts/instruments.py)
 /new-samples
+
+# Python
+__pycache__/
