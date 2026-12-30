@@ -5,16 +5,19 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 
 | Idea                                                                                      | Difficulty                      | Main risk                                |
 | ----------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
-| [1. Mixer: play an audio file with the score](#1-mixer-play-an-audio-file-with-the-score) | 3/10                            | Real recordings drift from a fixed BPM   |
+| [1. Mixer: play an audio file with the score](#1-mixer-play-an-audio-file-with-the-score) | Set aside; taken in by 6        | Real recordings drift from a fixed BPM   |
 | [2. FM / AM modulator](#2-fm--am-modulator)                                               | Built                           |                                          |
 | [3a. Built-in master effects](#3a-built-in-master-effects)                                | Partly built; the rest 3/10     | None big                                 |
-| [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
-| [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a built; rest 2/10 | Instrument colours that clash or vanish on one background |
-| [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes 6/10 | Art covering music or controls; licences for the art |
-| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Keyboard 4/10; tab 6–7/10; the arrangement view of 2026-12-29 nearer 8/10 | Keeping the tab's timeline and the score's measures in step |
+| [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | Set aside. 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
+| [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a built; 4b set aside; 4c 2/10 | Instrument colours that clash or vanish on one background |
+| [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes set aside | Art covering music or controls; licences for the art |
+| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Later (the owner, 2026-12-29). The Record tab is the arrangement view: nearer 8/10 | Keeping the tab's timeline and the score's measures in step |
 | [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | 6/10 (sound); notation more | Writing drums readably on the score |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
+
+**The owner's plan, 2026-12-29:** build 4c, 3a and 7 now. 6 (the Record tab, which is the arrangement view described
+under 6) comes later. Set aside: 1 (its audio lane lives in 6), 3b, 4b, and 5's painted scenes.
 
 ## 1. Mixer: play an audio file with the score
 
@@ -349,6 +352,9 @@ Why B fits:
 - Is the piano roll editable (fix a wrong note before quantizing), or view-only in the first version?
 
 ### 6, as described again 2026-12-29: an arrangement view
+
+The owner, 2026-12-29: the Record tab *is* this arrangement view; the two descriptions are one idea. Planned for
+later, after drums.
 
 **As written**
 

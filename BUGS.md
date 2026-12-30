@@ -7,7 +7,7 @@ before building. When one is fixed, move its choices to [DECISIONS.md](DECISIONS
 
 | # | Fix | Size |
 | --- | --- | --- |
-| [5](#5-maybe-rebuild-piano-soft-and-piano-hard) | Maybe rebuild Piano Soft and Piano Hard from new recordings | Small (no code) |
+| [5](#5-maybe-rebuild-piano-soft-and-piano-hard) | Maybe rebuild Piano Soft and Piano Hard from new recordings. **Set aside** by the owner, 2026-12-29 | Small (no code) |
 | [7](#7-the-top-bar-on-small-and-medium-screens) | A better top bar layout on small and medium screens | Small |
 
 Fixed 2026-12-29 and moved to DECISIONS.md: 1 (tuning keeps the pitches; out-of-range notes red on Tab), 2 (New and
@@ -15,6 +15,8 @@ Save As; asking before renaming a project), 3 (♯ / ♭ buttons; the Transpose 
 themes).
 
 ## 5. Maybe rebuild Piano Soft and Piano Hard
+
+**Set aside** by the owner, 2026-12-29: ignore for now.
 
 **As written**
 
