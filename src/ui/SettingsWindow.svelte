@@ -267,17 +267,19 @@
 	.row input[type='number'] {
 		width: calc(8ch * var(--ch-floor));
 	}
+	/* At least three cards a row (asked for): a card is 6.6em wide, or a third of the row when that's narrower. More fit
+	   when there's room. Sized in the cards' own font, so 6.6em means the same here as on the card. */
 	.themes {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, min(6.6em, calc((100% - 2 * var(--space-2xs)) / 3)));
 		gap: var(--space-2xs);
+		font-size: calc(var(--step--1) * var(--font-scale));
 	}
 	/* Theme picker: small preview cards, each in its own theme's colours and ornament ink. */
 	.theme {
 		position: relative;
 		display: grid;
 		place-items: end start;
-		width: 6.6em;
 		height: 4.6em;
 		padding: 0.4em 0.55em;
 		/* --orn-line is computed on the root, so it would carry the page's ink, not this card's theme. */

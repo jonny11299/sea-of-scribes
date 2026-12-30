@@ -180,6 +180,24 @@ await page.getByRole('button', { name: 'Settings', exact: true }).first().click(
 assert.equal(await textSize().inputValue(), '130', '148% snaps to 130%');
 await textSize().selectOption('110');
 
+// ---- theme cards: at least three a row, in every window width and text size ----
+const perRow = () =>
+	page.evaluate(() => {
+		const tops = [...document.querySelectorAll('.themes button')].map((b) =>
+			Math.round(b.getBoundingClientRect().top)
+		);
+		return tops.filter((t) => t === tops[0]).length;
+	});
+for (const width of [720, 1100, 1800]) {
+	await page.setViewportSize({ width, height: 1100 });
+	for (const n of ['70', '110', '130']) {
+		await textSize().selectOption(n);
+		assert.ok((await perRow()) >= 3, `${width}px at ${n}%: ${await perRow()} cards a row`);
+	}
+}
+await textSize().selectOption('110');
+await page.setViewportSize({ width: 1440, height: 1100 });
+
 assert.deepEqual(problems, []);
 await browser.close();
 console.log('appearance: ok');
