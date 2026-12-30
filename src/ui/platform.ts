@@ -11,12 +11,16 @@ export interface ProjectFiles {
 	synth?: string;
 	/** Sample files from the song's sounds/ folder. */
 	sounds?: { name: string; bytes: Uint8Array }[];
+	/** The Record tab's arrangement.xml (missing when the song has none). */
+	arrangement?: string;
 }
 
 /** The song's sound as saved: the patch, and the sample files it uses. */
 export interface SongSound {
 	json: string;
 	files: { name: string; bytes: Uint8Array }[];
+	/** The Record tab's arrangement.xml, written beside score.xml (its audio file is one of `files`). */
+	arrangement?: string;
 }
 
 interface Host {
@@ -81,9 +85,15 @@ async function readDirHandle(h: FileSystemDirectoryHandle): Promise<ProjectFiles
 	} catch {
 		/* no sounds */
 	}
+	let arrangement: string | undefined;
+	try {
+		arrangement = await (await (await h.getFileHandle('arrangement.xml')).getFile()).text();
+	} catch {
+		/* none */
+	}
 	const dir = `browser:${h.name}`;
 	handles.set(dir, h);
-	return { dir, name: h.name, score: await scoreFile.text(), takes, synth, sounds };
+	return { dir, name: h.name, score: await scoreFile.text(), takes, synth, sounds, arrangement };
 }
 
 async function writeText(dir: FileSystemDirectoryHandle, name: string, text: string | Uint8Array) {
@@ -175,6 +185,7 @@ export async function writeProject(dir: string, score: string, takes: { id: stri
 	for (const t of takes) await writeText(td, `${t.id}.xml`, t.text);
 	if (sound) {
 		await writeText(h, 'synth.json', sound.json);
+		if (sound.arrangement) await writeText(h, 'arrangement.xml', sound.arrangement);
 		if (sound.files.length) {
 			const sd = await h.getDirectoryHandle('sounds', { create: true });
 			for (const f of sound.files) await writeText(sd, f.name, f.bytes);

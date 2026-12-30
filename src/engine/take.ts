@@ -25,6 +25,8 @@ export interface TakeMeter {
 
 export interface Take {
 	id: string;
+	/** What it is called on the Record tab (an imported MIDI file's name); recordings have none. */
+	name?: string;
 	bpm: number;
 	/** Count-in length in measures. */
 	countIn: number;
@@ -46,7 +48,7 @@ const r4 = (x: number) => (Math.round(x * 10000) / 10000).toFixed(4);
 export function writeTake(t: Take): string {
 	const root = el(
 		'take',
-		{ id: t.id, bpm: t.bpm, countIn: t.countIn, tuning: t.tuning, measure: t.measure },
+		{ id: t.id, name: t.name, bpm: t.bpm, countIn: t.countIn, tuning: t.tuning, measure: t.measure },
 		[
 			...t.meters.map((m) => el('meter', { at: m.at, time: timeToString(m.time), group: groupingToString(m.group) })),
 			...t.notes.map((n) =>
@@ -90,6 +92,7 @@ export function readTake(text: string): Take {
 	}
 	return {
 		id: a.id ?? takeId(),
+		...(a.name ? { name: a.name } : {}),
 		bpm: Number(a.bpm ?? 120),
 		countIn: Number(a.countIn ?? 0),
 		tuning: a.tuning ?? 'standard',

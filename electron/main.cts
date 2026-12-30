@@ -105,6 +105,8 @@ function buildMenu() {
 interface SongSound {
 	json: string;
 	files: { name: string; bytes: Uint8Array }[];
+	/** The Record tab's arrangement.xml. */
+	arrangement?: string;
 }
 
 async function readProject(dir: string) {
@@ -133,7 +135,13 @@ async function readProject(dir: string) {
 	} catch {
 		/* no takes yet */
 	}
-	return { dir, name: path.basename(dir), score, takes, synth, sounds };
+	let arrangement: string | undefined;
+	try {
+		arrangement = await fs.readFile(path.join(dir, 'arrangement.xml'), 'utf8');
+	} catch {
+		/* no arrangement */
+	}
+	return { dir, name: path.basename(dir), score, takes, synth, sounds, arrangement };
 }
 
 function safeId(id: string) {
@@ -216,6 +224,7 @@ ipcMain.handle('project:write', async (_e, dir: string, score: string, takes: { 
 	for (const t of takes) await fs.writeFile(path.join(dir, 'takes', `${safeId(t.id)}.xml`), t.text, 'utf8');
 	if (sound) {
 		await fs.writeFile(path.join(dir, 'synth.json'), sound.json, 'utf8');
+		if (sound.arrangement) await fs.writeFile(path.join(dir, 'arrangement.xml'), sound.arrangement, 'utf8');
 		if (sound.files.length) await fs.mkdir(path.join(dir, 'sounds'), { recursive: true });
 		for (const f of sound.files) await fs.writeFile(path.join(dir, 'sounds', safeId(f.name)), Buffer.from(f.bytes));
 	}

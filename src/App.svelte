@@ -9,6 +9,7 @@
 	import EntryBox from './ui/EntryBox.svelte';
 	import SettingsWindow from './ui/SettingsWindow.svelte';
 	import SynthWindow from './ui/synth/SynthWindow.svelte';
+	import RecordWindow from './ui/record/RecordWindow.svelte';
 	import { initSynth, selectSound, applyMix, setTempo } from './ui/synth/synth.svelte';
 	import { player } from './ui/player';
 	import InstrumentTabs from './ui/InstrumentTabs.svelte';
@@ -182,6 +183,8 @@
 			</aside>
 		{:else if app.tab === 'settings'}
 			<div class="window"><SettingsWindow /></div>
+		{:else if app.tab === 'record'}
+			<div class="window"><RecordWindow /></div>
 		{:else}
 			<div class="synth window"><SynthWindow /></div>
 		{/if}

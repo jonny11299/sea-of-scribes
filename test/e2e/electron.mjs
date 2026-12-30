@@ -183,6 +183,40 @@ try {
 	assert.match(await page.locator('.status').textContent(), /already holds other files/);
 	assert.equal((await page.locator('.save-note').textContent()).trim(), 'Saved ✓', 'a refused place is no failed save');
 	console.log('ok   renaming asks on Save: a new project or this one renamed; Save As leaves a folder with other files alone');
+	// The Record tab: a MIDI file dropped on a lane is saved as arrangement.xml beside score.xml, and opens again.
+	await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+	const notes = [];
+	for (let i = 0; i < 4; i++) notes.push(0, 0x90, 60 + i, 100, 0x60, 0x80, 60 + i, 0);
+	const body = [...notes, 0, 0xff, 0x2f, 0];
+	const mid = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, body.length, ...body];
+	const lane = page.locator('.lanes .lane').first();
+	const lb = await lane.boundingBox();
+	const dt = await page.evaluateHandle((b) => {
+		const d = new DataTransfer();
+		d.items.add(new File([new Uint8Array(b)], 'four.mid'));
+		return d;
+	}, mid);
+	await lane.dispatchEvent('drop', { dataTransfer: dt, clientX: lb.x + 40, clientY: lb.y + 20 });
+	await page.waitForSelector('.lanes .clip');
+	await menu('Save');
+	await page.waitForTimeout(600);
+	const songs = [];
+	for (const d of await fs.readdir(tmp, { recursive: true })) if (d.endsWith('score.xml')) songs.push(path.dirname(path.join(tmp, d)));
+	const stamp = async (d) => (await fs.stat(path.join(d, 'score.xml'))).mtimeMs;
+	const times = await Promise.all(songs.map(stamp));
+	const song = songs[times.indexOf(Math.max(...times))];
+	const arrangement = await fs.readFile(path.join(song, 'arrangement.xml'), 'utf8');
+	assert.match(arrangement, /<clip [^>]*take="([^"]+)"/);
+	const takeFile = arrangement.match(/take="([^"]+)"/)[1];
+	assert.match(await fs.readFile(path.join(song, 'takes', `${takeFile}.xml`), 'utf8'), /name="four"/);
+	await dialogs(song);
+	await menu('New');
+	await page.waitForTimeout(400);
+	assert.equal(await page.locator('.lanes .clip').count(), 0);
+	await menu('Open');
+	await page.waitForSelector('.lanes .clip', { timeout: 5000 });
+	console.log('ok   the Record tab: a dropped MIDI file is saved as arrangement.xml with its take, and opens again');
+	await page.getByRole('button', { name: 'Notate', exact: true }).click();
 	// Escape closes the innermost thing first; only an Escape nothing used leaves fullscreen. Failures go in problems,
 	// so one run reports every step. (Not checked here: Escape dropping a range first.)
 	const full = () => el.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());

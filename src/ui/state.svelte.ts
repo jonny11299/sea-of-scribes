@@ -13,7 +13,7 @@ import type { Theme } from './themes';
 
 export type { Theme };
 
-export type WindowTab = 'notate' | 'tab' | 'synth' | 'settings';
+export type WindowTab = 'notate' | 'tab' | 'record' | 'synth' | 'settings';
 export type Box = { kind: 'meter' | 'tuplet' | 'key' | 'bpm'; initial: string } | null;
 
 export interface Settings {

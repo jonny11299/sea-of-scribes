@@ -180,3 +180,21 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Assign this filter envelope to all pads / Assign this amp envelope to all pads — Drum Sampler — drums
 - Pad N button on each sample — sample browser on the Drum Sampler — loads the selected pad (in place of the slot buttons 1 2 3) — drums
 - Click on a drum staff — Notate — places the drum drawn at that height (the ghost names it) — drums
+- Record window tab — top bar, between Tab and Synth Engine — the arrangement view — Record tab
+- Top bar Record / Play / Stop (and Space) — on the Record tab — record into the armed lane / play / stop the arrangement from its playhead — Record tab
+- Click the ruler or an empty lane — Record tab — puts the playhead there (snapped; Alt: anywhere) — Record tab
+- Drag a clip; drag its edges; drag the corner handles of the selected clip — Record tab — move (also to another lane), trim, stretch; Alt: off the grid — Record tab
+- S — Record tab — split the selected clip at the playhead — Record tab
+- Mod+D — Record tab — duplicate the selected clip — Record tab
+- Delete / Backspace — Record tab — remove the selected clip — Record tab
+- Mod+Z / Mod+Shift+Z (and menu Undo/Redo) — Record tab — undo / redo arrangement edits — Record tab
+- + / − and Mod+scroll — Record tab — zoom — Record tab
+- Home — Record tab — playhead to the start — Record tab
+- Grid dropdown (Adaptive Widest…Narrowest, Fixed 8 Bars…1/32, Off) and Triplet — Record tab toolbar — Record tab
+- Follow checkbox — Record tab toolbar — scroll with the sound — Record tab
+- Split, Duplicate, Delete, Write to score…, Undo, Redo buttons — Record tab toolbar — Record tab
+- Import MIDI…, Audio file… buttons; dropping .mid files on a lane and audio files on the timeline — Record tab — Record tab
+- MIDI tempo dialog: Use the file's tempo and meter / Fit it to the song / Keep its timing exact / Cancel — Record tab — Record tab
+- Lane header: Arm (●), Mute (M), Offset knob — Record tab — Record tab
+- Audio lane header: Mute (M), Level knob, × — Record tab — Record tab
+- Double-click a clip — Record tab — Write to score… — Record tab

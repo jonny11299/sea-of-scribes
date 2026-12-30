@@ -7,6 +7,8 @@ import {
 	type Pitch,
 	type Track,
 	type Measure,
+	type TimeSig,
+	type TempoChange,
 	measure as newMeasure,
 	newId,
 	trackTuning,
@@ -1366,6 +1368,24 @@ export class Editor {
 		return this.edit(() => {
 			const [a] = this.selectedMeasures();
 			this.track.measures[a].bpm = Math.round(bpm * 100) / 100;
+		});
+	}
+
+	/**
+	 * The Record tab's "use the file's tempo and meter": from measure `start` on, each measure takes these meters
+	 * and tempos (measures are added as needed). Notes stay where they are written.
+	 */
+	applyTiming(start: number, list: { time: TimeSig; bpm: number; tempos: TempoChange[] }[]) {
+		return this.edit(() => {
+			while (this.track.measures.length < start + list.length) this.track.measures.push(newMeasure());
+			list.forEach((x, i) => {
+				const m = this.track.measures[start + i];
+				m.time = { ...x.time };
+				delete m.group;
+				m.bpm = Math.round(x.bpm * 100) / 100;
+				if (x.tempos.length) m.tempos = x.tempos.map((t) => ({ ...t }));
+				else delete m.tempos;
+			});
 		});
 	}
 

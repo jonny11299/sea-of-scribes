@@ -16,7 +16,7 @@ import { audio } from '../audio/context';
 export { audio };
 
 /** Context time (s) at which a MIDI event with a performance.now() timestamp was heard. */
-function ctxTimeFor(perfMs: number): number {
+export function ctxTimeFor(perfMs: number): number {
 	const c = audio();
 	const ts = c.getOutputTimestamp?.();
 	if (ts && ts.contextTime !== undefined && ts.performanceTime !== undefined && ts.performanceTime > 0)

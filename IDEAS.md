@@ -11,7 +11,7 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | Set aside. 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a and 4c built; 4b set aside | Instrument colours that clash or vanish on one background |
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes set aside | Art covering music or controls; licences for the art |
-| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Later (the owner, 2026-12-29). The Record tab is the arrangement view: nearer 8/10 | Keeping the tab's timeline and the score's measures in step |
+| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | First version built 2026-12-29 (the Record tab); see SPEC.md | Keeping the tab's timeline and the score's measures in step |
 | [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | Built 2026-12-29 | |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
@@ -276,6 +276,9 @@ and mockups are in [design/moodboard](design/moodboard).
   margins, made of hand-drawn SVG masks and static CSS. The first mockups, pasted crops of the paintings, were rejected.
 
 ## 6. Record tab, and MIDI keyboard recording
+
+**First version built 2026-12-29** as the Record tab: see SPEC.md (The Record tab) and DECISIONS.md, which also lists
+what is left for later (piano-roll editing, a grand staff, per-measure offsets, more than one audio file).
 
 Asked 2026-12-28. **Goal:** record from a MIDI piano keyboard as well as the guitar, and give recording its own place
 to work: hear a reference audio file, see what was played before it is quantized, and change the sound, then bring the

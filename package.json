@@ -9,7 +9,7 @@
 		"build": "vite build && tsc -p electron/tsconfig.json",
 		"start": "electron .",
 		"test": "vitest run",
-		"test:e2e": "concurrently -g -m 5 \"node test/e2e/notate.mjs\" \"node test/e2e/app.mjs\" \"node test/e2e/record.mjs\" \"node test/e2e/edits.mjs\" \"node test/e2e/synth.mjs\" \"node test/e2e/effects.mjs\" \"node test/e2e/sampler.mjs\" \"node test/e2e/library.mjs\" \"node test/e2e/appearance.mjs\" \"node test/e2e/parts.mjs\" \"node test/e2e/drums.mjs\"",
+		"test:e2e": "concurrently -g -m 5 \"node test/e2e/notate.mjs\" \"node test/e2e/app.mjs\" \"node test/e2e/record.mjs\" \"node test/e2e/edits.mjs\" \"node test/e2e/synth.mjs\" \"node test/e2e/effects.mjs\" \"node test/e2e/sampler.mjs\" \"node test/e2e/library.mjs\" \"node test/e2e/appearance.mjs\" \"node test/e2e/parts.mjs\" \"node test/e2e/drums.mjs\" \"node test/e2e/arrange.mjs\"",
 		"test:desktop": "npm run build && node test/e2e/electron.mjs",
 		"test:watch": "vitest",
 		"check": "svelte-check --tsconfig ./tsconfig.json",

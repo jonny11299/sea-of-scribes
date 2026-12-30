@@ -110,7 +110,7 @@ A top transport bar, the score in the middle, and toggleable panels on the right
 - **Theme:** every color is a CSS variable in one global stylesheet. Themes swap the variable set. Default theme is dark (“night”).
 - **Spacing:** fluid space scale from [Utopia](https://utopia.fyi/space/calculator?c=360,18,1.2,1240,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12): 18px base at 720px wide, 20px base at 1920px wide. Grid uses s, l, xl with 12 columns.
 
-**Windows:** four, switched from tabs in the top bar.
+**Windows:** five, switched from tabs in the top bar: Notate, Tab, Record, Synth Engine, Settings.
 
 1. **Notate** (main): standard notation, editing, live recording.
 2. **Tab:** tablature, editing, live recording.
@@ -557,6 +557,43 @@ A song can have up to six instruments (parts). Each has its own notes, tuning, n
 - **Score:** "This instrument" shows the one being edited (the tabs switch between the instruments' sheets); "All instruments" stacks every part as a full score. Each staff has a bar in its instrument's colour beside it; clicking a staff edits that instrument.
 - **Mixer:** a side tab beside Recording and Tuning, with each instrument's level (−∞ … +6 dB), pan, mute and solo. Part of the song, not of an instrument's sound.
 - **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning`, `color` and the mixer's `volume`, `pan`, `mute`, `solo`) and synth.json (one patch per instrument).
+
+### The Record tab
+
+Built 2026-12-29 (IDEAS 6: the Record tab is the arrangement view). A window tab between Tab and Synth Engine: an
+arrangement after Ableton Live's, for recording, importing and arranging takes before they become notation.
+
+- **Recordings stay apart from the score.** A take keeps its exact timing in its own file (takes/<id>.xml); a clip
+  says which part of which take plays where; the arrangement is arrangement.xml beside score.xml. Nothing reaches the
+  score until a clip is written into it (quantized), a separate step.
+- **Layout:** a ruler of bar numbers (click: the playhead), an **audio lane**, then a **lane per instrument** in its
+  colour. Lane headers: Arm (●, record into it and hear MIDI through its instrument), Mute (M), and an **Offset** knob
+  (−200 … +200 ms) that plays the lane, and writes it to the score, that much later or earlier, to undo a steady
+  latency. Time runs left to right in bars and beats; positions are quarter notes, so **MIDI keeps its beats when the
+  tempo changes** and the audio keeps its time in seconds.
+- **Transport:** on this tab the top bar's Record, Play and Stop act on the arrangement from its playhead (Space too).
+  Count-in and Click as in the score. **Follow** scrolls with the sound. The position shows bar.beat.sixteenth.
+- **Grid, after Ableton:** **Adaptive** (Widest … Narrowest: the grid gets finer as you zoom in) or **Fixed** (8 Bars
+  … 1/32, or Off), and **Triplet**. Moving, trimming and stretching snap to it; Alt holds off the grid. Zoom with + / −
+  or Mod+scroll.
+- **Clips:** drag to move (also to another lane); drag an edge to trim; the corner handles of a selected clip
+  **stretch** it from either end; **S** splits at the playhead; **Mod+D** duplicates; **Delete** removes (the take
+  stays). The Record tab has its own undo (Mod+Z, Mod+Shift+Z). A clip draws its notes as a small piano roll.
+- **MIDI files:** drop .mid files on a lane, or Import MIDI… (the armed lane, at the playhead). Every track's notes go
+  into one clip, stored with their exact MIDI pitches. A file whose tempo or meter differs from the song's there asks
+  (as Ableton's Arrangement asks whether to import a file's tempo and time signature):
+  - **Use the file's tempo and meter:** the song takes them on from the bar it's dropped on; the notes keep their
+    beats and so their timing;
+  - **Fit it to the song:** the notes keep their beats at the song's tempo;
+  - **Keep its timing exact:** the notes keep their seconds, wherever that falls in the song's bars.
+- **Recording:** Record counts in and records the MIDI input into the armed lane from the playhead while the other
+  lanes and the audio play. A Mustang's takes keep their strings and frets; a keyboard's keep exact pitches.
+- **Audio lane:** one audio file (drop it, or Audio file…), drawn as a waveform, dragged to move it in time, with Level,
+  Mute and ×. Saved in sounds/ as `audio-<name>`.
+- **Write to score…** (or double-click a clip): the clip's notes as the song places them (offset, trim and stretch
+  applied), from the bar the first one falls in, fingered for the instrument's tuning, open in the Render panel
+  (grid choice, preview, commit) on Notate. The clip stays on the Record tab.
+- **Playback** goes through each instrument's Synth Engine, whatever plays the score.
 
 ### Drums
 

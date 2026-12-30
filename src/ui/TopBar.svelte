@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { app, editor, isMac, type WindowTab } from './state.svelte';
 	import * as actions from './actions';
+	import * as arrangement from './record/record.svelte';
 	import { groupingToString, timeToString } from '../engine/meter';
 
 	const tabs: { id: WindowTab; label: string }[] = [
 		{ id: 'notate', label: 'Notate' },
 		{ id: 'tab', label: 'Tab' },
+		{ id: 'record', label: 'Record' },
 		{ id: 'synth', label: 'Synth Engine' },
 		{ id: 'settings', label: 'Settings' }
 	];
@@ -48,6 +50,10 @@
 	$effect(() => {
 		if (app.saving) noteText = NOTES[app.saving];
 	});
+
+	// On the Record tab the transport plays and records the arrangement (its own playhead), not the score.
+	const arr = $derived(app.tab === 'record');
+	const recording = $derived(arr ? arrangement.rec.recording : app.recording);
 
 	// Values at the selected measure.
 	const at = $derived.by(() => {
@@ -159,20 +165,25 @@
 		</button>
 		<button
 			class="rec"
-			class:armed={app.recording}
-			aria-pressed={!!app.recording}
-			title="Record from the selected measure"
-			onclick={actions.toggleRecord}
+			class:armed={recording}
+			aria-pressed={!!recording}
+			title={arr ? 'Record MIDI into the armed lane from the playhead' : 'Record from the selected measure'}
+			onclick={arr ? arrangement.record : actions.toggleRecord}
 		>
 			<!-- As wide as its longest label always, so recording never changes the bar's layout. -->
 			<span class="rec-label"
-				><span>● {app.recording === 'count-in' ? 'Count-in' : app.recording ? 'Recording' : 'Record'}</span><span class="sizer" aria-hidden="true">● Recording</span></span
+				><span>● {recording === 'count-in' ? 'Count-in' : recording ? 'Recording' : 'Record'}</span><span class="sizer" aria-hidden="true">● Recording</span></span
 			>
 		</button>
-		<button aria-pressed={app.playing} title="Play from the selected note / stop (Space)" onclick={actions.togglePlay} disabled={!app.playerReady && !app.recording}>
+		<button
+			aria-pressed={arr ? arrangement.rec.playing && !recording : app.playing}
+			title={arr ? 'Play the arrangement from the playhead / stop (Space)' : 'Play from the selected note / stop (Space)'}
+			onclick={arr ? arrangement.togglePlay : actions.togglePlay}
+			disabled={!arr && !app.playerReady && !app.recording}
+		>
 			▶ Play
 		</button>
-		<button title="Stop" onclick={actions.stop}>■ Stop</button>
+		<button title="Stop" onclick={arr ? arrangement.stop : actions.stop}>■ Stop</button>
 		<label class="field" title="Metronome">
 			<input type="checkbox" bind:checked={app.settings.metronome} />
 			<span>Click</span>

@@ -11,6 +11,7 @@ import * as platform from './platform';
 import { startRecording, stopRecording, isRecording, takeMeters } from './recorder';
 import { player } from './player';
 import { songSound, loadSongSound } from './synth/synth.svelte';
+import { arrangementFiles, loadArrangement } from './record/record.svelte';
 
 function errorText(e: unknown) {
 	return e instanceof Error ? e.message : String(e);
@@ -33,6 +34,7 @@ export async function newProject() {
 	setEditor(new Editor(emptyScore()));
 	app.project = { dir: null, name: 'Untitled' };
 	await loadSongSound();
+	await loadArrangement();
 	say('New score');
 }
 
@@ -53,6 +55,7 @@ export async function openProject() {
 		setEditor(ed);
 		app.project = { dir: p.dir, name: p.name };
 		const missing = await loadSongSound(p.synth, p.sounds);
+		await loadArrangement(p.arrangement, p.sounds);
 		say(`Opened ${p.name}${missing.length ? ` — sound files missing: ${missing.join(', ')}` : ''}`);
 	} catch (e) {
 		say(`Open failed: ${errorText(e)}`);
@@ -91,7 +94,13 @@ export async function saveProject(saveAs = false) {
 		const all = [...takes.entries()]
 			.filter(([, v]) => saveAs || !v.saved)
 			.map(([id, v]) => ({ id, text: writeTake(v.take) }));
-		const r = await platform.writeProject(dir, ed.toXml(), all, await songSound());
+		const sound = await songSound();
+		const arr = arrangementFiles();
+		if (arr) {
+			sound.arrangement = arr.text;
+			if (arr.audio) sound.files.push(arr.audio);
+		}
+		const r = await platform.writeProject(dir, ed.toXml(), all, sound);
 		for (const v of takes.values()) v.saved = true;
 		ed.dirty = false;
 		// The desktop app names the project after its folder; the browser keeps the name given (it can't rename one).

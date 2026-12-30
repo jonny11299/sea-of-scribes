@@ -3,6 +3,7 @@
  * on Mac. "Mod" is Cmd on Mac and Ctrl elsewhere. Every control here is listed in CONTROLS.md.
  */
 import { app, editor, isMac } from './state.svelte';
+import { recordKey, undo as undoRecord, redo as redoRecord } from './record/record.svelte';
 import { host, inElectron } from './platform';
 import * as actions from './actions';
 import type { Letter } from '../engine/pitch';
@@ -32,6 +33,8 @@ export function menuAction(action: string) {
 		document.execCommand(textActions[action]);
 		return;
 	}
+	// The Record tab has its own undo (its arrangement).
+	if (app.tab === 'record' && (action === 'undo' || action === 'redo') && !app.box && !app.help) return action === 'undo' ? undoRecord() : redoRecord();
 	if (textActions[action] && (app.recording || app.render || app.box || app.help || (app.tab !== 'notate' && app.tab !== 'tab'))) return;
 	const ed = editor();
 	switch (action) {
@@ -89,6 +92,10 @@ function editKey(e: KeyboardEvent) {
 			app.exporting = false;
 			e.preventDefault();
 		}
+		return;
+	}
+	if (app.tab === 'record') {
+		if (!isTyping(e.target) && !app.box) recordKey(e, isMac ? e.metaKey : e.ctrlKey);
 		return;
 	}
 	if (app.tab !== 'notate' && app.tab !== 'tab') {

@@ -124,5 +124,25 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: 'Render take panel', does: 'After a take: choose its rhythm grid, preview it, then commit it to the score.' },
 			{ keys: 'Click checkbox', does: 'Metronome on or off.' }
 		]
+	},
+	{
+		title: 'The Record tab',
+		intro:
+			'An arrangement of takes over time, a lane per instrument and an audio lane, kept apart from the score until you write a clip into it. On this tab the transport above plays and records the arrangement.',
+		rows: [
+			{ keys: 'Drop a MIDI file on a lane', does: 'A clip of its notes where you drop it. A file with its own tempo asks: take on its tempo and meter, fit it to the song, or keep its timing exact.' },
+			{ keys: 'Drop an audio file', does: 'Puts it on the audio lane, to play along with. Drag it to move it in time.' },
+			{ keys: 'Click the ruler or a lane', does: 'Put the playhead there (on the grid; Alt: anywhere).' },
+			{ keys: 'Drag a clip', does: 'Move it, also to another lane. Its edges trim it; the corner handles of a selected clip stretch it. Alt: off the grid.' },
+			{ keys: 'S', does: 'Split the selected clip at the playhead.' },
+			{ keys: `${MOD} D`, does: 'Duplicate the selected clip, right after it.' },
+			{ keys: 'Delete', does: 'Remove the selected clip (its take stays with the song).' },
+			{ keys: `${MOD} Z, ${MOD} ⇧ Z`, does: 'Undo and redo on the Record tab.' },
+			{ keys: '+ / −, or ' + MOD + ' scroll', does: 'Zoom in and out.' },
+			{ keys: 'Space', does: 'Play the arrangement from the playhead, or stop.' },
+			{ keys: '● on a lane', does: 'Arm it: Record records into it, and MIDI you play is heard through its instrument.' },
+			{ keys: 'Offset knob', does: 'Play a lane (and write it to the score) earlier or later, to undo a steady latency.' },
+			{ keys: 'Write to score…, or double-click a clip', does: 'Quantize the clip into its instrument’s score through the Render panel.' }
+		]
 	}
 ];

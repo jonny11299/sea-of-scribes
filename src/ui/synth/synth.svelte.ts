@@ -103,6 +103,11 @@ function soundFor(trackId: string): PartSound {
 	return ps;
 }
 
+/** The engine playing an instrument (the Record tab plays its clips through it, whatever plays the score). */
+export function engineForTrack(trackId: string): Engine {
+	return soundFor(trackId).engine;
+}
+
 /** The sound playing part `p` of the song being edited. */
 function soundForPart(p: number): PartSound | null {
 	const t = editor().score.tracks[p];
