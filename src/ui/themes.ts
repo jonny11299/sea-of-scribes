@@ -5,12 +5,12 @@
 export const THEMES = [
 	{ id: 'light', label: 'Light', dark: false },
 	{ id: 'dark', label: 'Dark (night)', dark: true },
-	{ id: 'papyrus', label: 'Papyrus', dark: false },
-	{ id: 'rosesmoke', label: 'Rosesmoke', dark: true },
-	{ id: 'inkmoon', label: 'Ink Moon', dark: true },
-	{ id: 'heathermist', label: 'Heathermist', dark: false },
 	{ id: 'jade', label: 'Jade Pavilion', dark: false },
+	{ id: 'heathermist', label: 'Heathermist', dark: false },
 	{ id: 'mossbrook', label: 'Mossbrook', dark: false },
+	{ id: 'inkmoon', label: 'Ink Moon', dark: true },
+	{ id: 'rosesmoke', label: 'Rosesmoke', dark: true },
+	{ id: 'papyrus', label: 'Papyrus', dark: false },
 	{ id: 'charcoal', label: 'Charcoal', dark: true },
 	{ id: 'silverpoint', label: 'Silverpoint', dark: false }
 ] as const;

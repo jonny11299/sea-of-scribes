@@ -120,18 +120,18 @@ The Recording, Velocity, and Tuning panels open on the right of Notate and Tab.
 
 ### Themes
 
-Three themes shipped first: Light, Dark (the default, “night”), and Papyrus. Five more followed, each drawn from a painting the owner chose (2026-12-29): Rosesmoke, Ink Moon, Heathermist, Jade Pavilion and Mossbrook, and Papyrus was repainted from a watercolour. A theme is a `data-theme` attribute on the root element that swaps CSS variables; nothing else changes. The list (names, order, which are dark) is `src/ui/themes.ts`.
+Three themes shipped first: Light, Dark (the default, “night”), and Papyrus. Five more followed, each drawn from a painting the owner chose (2026-12-29): Rosesmoke, Ink Moon, Heathermist, Jade Pavilion and Mossbrook, and Papyrus was repainted from a watercolour. A theme is a `data-theme` attribute on the root element that swaps CSS variables; nothing else changes. The list (names, order, which are dark) is `src/ui/themes.ts`. Settings shows them in the owner's order (2026-12-29): Light, Dark (night), Jade Pavilion, Heathermist, Mossbrook, Ink Moon, Rosesmoke, Papyrus, Charcoal, Silverpoint.
 
 | Theme | Background | Surface | Border | Text | Primary | Display font |
 | --- | --- | --- | --- | --- | --- | --- |
 | Light | #f7f2e8 | #fbf8f1 | #6d7480 | #000000 | #4b6870 | MedievalSharp |
 | Dark (default) | #141113 | #1b1719 | #6e6457 | #ffffff | #f4e99f | MedievalSharp |
-| Papyrus | #e8dec3 | #f5eed8 | #8a7c58 | #38321f | #4f5e32 | MedievalSharp |
-| Rosesmoke (dark) | #161417 | #1e1b20 | #786676 | #f4ede9 | #eba9c7 | MedievalSharp |
-| Ink Moon (dark) | #13171f | #1a1f29 | #5f6b80 | #eef1f6 | #dfe6f1 | MedievalSharp |
-| Heathermist | #ebe5ea | #f6f1ef | #807386 | #2e2833 | #6a567a | MedievalSharp |
 | Jade Pavilion | #dcd8cb | #ebe8de | #5f6656 | #22261f | #34604f | MedievalSharp |
+| Heathermist | #ebe5ea | #f6f1ef | #807386 | #2e2833 | #6a567a | MedievalSharp |
 | Mossbrook | #d8ddd6 | #e8ebe4 | #5d6a58 | #21271e | #4a6135 | MedievalSharp |
+| Ink Moon (dark) | #13171f | #1a1f29 | #5f6b80 | #eef1f6 | #dfe6f1 | MedievalSharp |
+| Rosesmoke (dark) | #161417 | #1e1b20 | #786676 | #f4ede9 | #eba9c7 | MedievalSharp |
+| Papyrus | #e8dec3 | #f5eed8 | #8a7c58 | #38321f | #4f5e32 | MedievalSharp |
 | Charcoal (dark) | #151515 | #1c1c1c | #6c6c6c | #f2f2f2 | #e6e6e6 | MedievalSharp |
 | Silverpoint | #e9e9e9 | #f4f4f4 | #707070 | #1c1c1c | #474747 | MedievalSharp |
 

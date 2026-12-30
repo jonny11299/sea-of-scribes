@@ -137,7 +137,7 @@ try {
 		const cards = page.locator('.themes button');
 		assert.deepEqual(
 			(await cards.allInnerTexts()).map((t) => t.trim()),
-			['Light', 'Dark (night)', 'Papyrus', 'Rosesmoke', 'Ink Moon', 'Heathermist', 'Jade Pavilion', 'Mossbrook', 'Charcoal', 'Silverpoint']
+			['Light', 'Dark (night)', 'Jade Pavilion', 'Heathermist', 'Mossbrook', 'Ink Moon', 'Rosesmoke', 'Papyrus', 'Charcoal', 'Silverpoint']
 		);
 		const look = () =>
 			page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundImage]);
