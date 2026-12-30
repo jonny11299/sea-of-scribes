@@ -10,7 +10,9 @@ export const THEMES = [
 	{ id: 'inkmoon', label: 'Ink Moon', dark: true },
 	{ id: 'heathermist', label: 'Heathermist', dark: false },
 	{ id: 'jade', label: 'Jade Pavilion', dark: false },
-	{ id: 'mossbrook', label: 'Mossbrook', dark: false }
+	{ id: 'mossbrook', label: 'Mossbrook', dark: false },
+	{ id: 'charcoal', label: 'Charcoal', dark: true },
+	{ id: 'silverpoint', label: 'Silverpoint', dark: false }
 ] as const;
 
 export type Theme = (typeof THEMES)[number]['id'];

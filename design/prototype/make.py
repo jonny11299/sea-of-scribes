@@ -114,7 +114,8 @@ files['vine-r.svg'], files['vine-r-bloom.svg'] = vine(True)
 # Full-colour vines per theme: stem and leaves in the theme's --orn, blossoms in --orn-soft (keep in step with the CSS).
 INKS = {'light': ('#4f6b7d', '#8f7fb8'), 'papyrus': ('#6f7d4e', '#c27a5a'), 'dark': ('#c2a35e', '#b98e93'),
         'rosesmoke': ('#93a874', '#d48aa9'), 'inkmoon': ('#9aaac3', '#c8695d'), 'heathermist': ('#85769a', '#c99db2'),
-        'jade': ('#5a785c', '#d08a97'), 'mossbrook': ('#677d4c', '#8d82c4')}
+        'jade': ('#5a785c', '#d08a97'), 'mossbrook': ('#677d4c', '#8d82c4'),
+        'charcoal': ('#a6a6a6', '#cfcfcf'), 'silverpoint': ('#6e6e6e', '#a0a0a0')}
 for side in ('l', 'r'):
     base, bloom = files[f'vine-{side}.svg'], files[f'vine-{side}-bloom.svg']
     inner = lambda x: x[x.index('>') + 1:x.rindex('</svg>')]

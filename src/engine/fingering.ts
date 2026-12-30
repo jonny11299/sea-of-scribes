@@ -8,10 +8,22 @@ export function pitchOf(tuning: TuningDef, p: Pitch): number {
 	return openStrings(tuning)[p.str] + p.fret;
 }
 
+/** Whether a fret is past what the instrument can play (below the open string, or above the highest fret). */
+export function outOfRange(fret: number, maxFret = MAX_FRET): boolean {
+	return fret < 0 || fret > maxFret;
+}
+
+/** Cost per half step a fret is outside 0 … maxFret: any playable fingering beats one that isn't. */
+const OUT_COST = 1000;
+/** Cost per fret a chord stretches past 5 (it was refused before; writing is never blocked now). */
+const SPAN_COST = 40;
+
 /**
  * Finds string/fret pairs for a set of MIDI pitches, one string each.
  * Prefers the given strings (keeps the hand where it was), then a small fret span, then low frets.
- * Returns null if the pitches can't all be played.
+ * A pitch the tuning can't reach still gets a string: the one it is nearest to playable on, with its fret outside
+ * 0 … maxFret (negative below the open string). Tab marks those in red (`outOfRange`). Returns null only when there
+ * are more pitches than strings.
  */
 export function fingerChord(
 	pitches: number[],
@@ -22,28 +34,27 @@ export function fingerChord(
 ): Pitch[] | null {
 	const open = openStrings(tuning);
 	const strings = open.length - 1;
+	if (pitches.length > strings) return null;
 	let best: { cost: number; result: Pitch[] } | null = null;
 	const used = new Set<number>();
 	const current: Pitch[] = [];
 	const search = (i: number) => {
 		if (i === pitches.length) {
-			const frets = current.map((p) => p.fret).filter((f) => f > 0);
+			const frets = current.map((p) => p.fret).filter((f) => f > 0 && f <= maxFret);
 			const span = frets.length ? Math.max(...frets) - Math.min(...frets) : 0;
-			if (span > 5 && pitches.length > 1) return;
-			let cost = span * 4;
+			let cost = span * 4 + (pitches.length > 1 ? Math.max(0, span - 5) * SPAN_COST : 0);
 			current.forEach((p, j) => {
+				cost += (p.fret < 0 ? -p.fret : Math.max(0, p.fret - maxFret)) * OUT_COST;
 				if (prefer[j] !== undefined && prefer[j] !== p.str) cost += 10 + Math.abs(prefer[j]! - p.str) * 2;
-				cost += nearFret !== undefined ? Math.abs(p.fret - nearFret) : p.fret * 0.5;
+				cost += nearFret !== undefined ? Math.abs(p.fret - nearFret) : Math.abs(p.fret) * 0.5;
 			});
 			if (!best || cost < best.cost) best = { cost, result: current.map((p) => ({ ...p })) };
 			return;
 		}
 		for (let s = 1; s <= strings; s++) {
 			if (used.has(s)) continue;
-			const fret = pitches[i] - open[s];
-			if (fret < 0 || fret > maxFret) continue;
 			used.add(s);
-			current.push({ str: s, fret });
+			current.push({ str: s, fret: pitches[i] - open[s] });
 			search(i + 1);
 			current.pop();
 			used.delete(s);
@@ -66,19 +77,10 @@ function noteEvents(events: ScoreEvent[]): NoteEvent[] {
 	return [...walk(events)].filter((e): e is NoteEvent => e.kind === 'note');
 }
 
-/** Transpose keeping shapes: every fret moves by `semitones`. All or nothing. */
-export function transposeShapes(events: ScoreEvent[], semitones: number, maxFret = MAX_FRET): void {
-	const notes = noteEvents(events);
-	for (const n of notes)
-		for (const p of n.pitches) {
-			const f = p.fret + semitones;
-			if (f < 0 || f > maxFret)
-				throw new Error(`Fret ${f} is out of range on string ${p.str}; try transposing by pitch`);
-		}
-	for (const n of notes) for (const p of n.pitches) p.fret += semitones;
-}
-
-/** Transpose keeping pitches playable: pitches move by `semitones` and are re-fingered. All or nothing. */
+/**
+ * Transposes: pitches move by `semitones` and are re-fingered. Each note keeps its string when the new fret is
+ * playable, so a shape slides along the neck; it changes string only when it must.
+ */
 export function transposePitches(
 	events: ScoreEvent[],
 	semitones: number,
@@ -89,8 +91,8 @@ export function transposePitches(
 }
 
 /**
- * Re-fingers events for a new tuning so they keep sounding the same pitches (plus an optional shift).
- * All or nothing: throws if any note can't be played.
+ * Re-fingers events for a new tuning so they keep sounding the same pitches (plus an optional shift). A pitch the
+ * tuning can't reach gets an out-of-range fret (see fingerChord); only a chord with more notes than strings throws.
  */
 export function retargetPitches(
 	events: ScoreEvent[],
@@ -109,7 +111,7 @@ export function retargetPitches(
 			maxFret,
 			Math.round(n.pitches.reduce((a, p) => a + p.fret, 0) / n.pitches.length) + (from === to ? semitones : 0)
 		);
-		if (!fing) throw new Error(`Can't play ${midis.join(', ')} in this tuning`);
+		if (!fing) throw new Error(`A chord of ${midis.length} notes needs ${midis.length} strings`);
 		return fing;
 	});
 	notes.forEach((n, i) => {

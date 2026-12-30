@@ -7,6 +7,7 @@
  *   shows the combined ratio. Reported in `warnings`.
  */
 import * as alphaTab from '@coderline/alphatab';
+import { outOfRange } from '../fingering';
 import { toNumber, frac, div, type Fraction } from '../fraction';
 import { baseValue, isDotted } from '../durations';
 import type { Score as OurScore, NoteEvent, Pitch } from '../model';
@@ -40,6 +41,8 @@ export interface AdapterOptions {
 	program?: number;
 	/** The part drawn on screen; its layout and beats are what clicks and the cursor use. All parts play. */
 	part?: number;
+	/** Frets outside 0 … maxFret (notes the tuning can't reach) are drawn in this colour on the tab. */
+	outOfRange?: { maxFret: number; color: alphaTab.model.Color };
 }
 
 export interface BeatRef {
@@ -209,10 +212,18 @@ function addPart(
 			if (lb.event.kind === 'note') {
 				const ev = lb.event;
 				const startsEvent = lb.part === 0;
+				// Accents are heard: every beat plays at forte (velocity 95) and an accented one at fortissimo plus
+				// alphaTab's accent step (127), so unaccented notes are 0.65 of an accent's level through the Synth
+				// Engine's velocity curve ((95/127)^1.5). Dynamics aren't drawn (ScoreView hides them).
+				if (startsEvent && ev.accent) b.dynamics = m.DynamicValue.FF;
 				for (const p of ev.pitches) {
 					const n = new m.Note();
 					n.string = strings + 1 - p.str;
 					n.fret = p.fret;
+					if (opts.outOfRange && outOfRange(p.fret, opts.outOfRange.maxFret)) {
+						n.style = new m.NoteStyle();
+						n.style.colors.set(m.NoteSubElement.GuitarTabFretNumber, opts.outOfRange.color);
+					}
 					if (p.spell) n.accidentalMode = ACCIDENTAL_MODE[parseSpell(p.spell).alter] ?? m.NoteAccidentalMode.Default;
 					if (lb.tieFromPrev) n.isTieDestination = true;
 					else if (startsEvent && prevEvent?.tie && samePitch(prevEvent.pitches, p, open))

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import * as alphaTab from '@coderline/alphatab';
 import { toAlphaTab, exportGp, exportMidi, readGp } from '../src/engine/adapter/alphatab';
 import { readScore } from '../src/engine/scoreXml';
 import { clickPattern } from '../src/engine/click';
@@ -109,6 +110,30 @@ describe('alphaTab adapter', () => {
 });
 
 describe('click', () => {
+	it("draws frets the tuning can't reach in the colour given, and plays their real pitch", () => {
+		const x = `<score version="0.1"><tuning id="standard" strings="E2 A2 D3 G3 B3 E4"/><track name="Guitar" tuning="standard"><measure time="3/4"><note dur="1/4" str="6" fret="-2"/><note dur="1/4" str="1" fret="27"/><note dur="1/4" str="6" fret="3"/></measure></track></score>`;
+		const red = new alphaTab.model.Color(255, 0, 0, 255);
+		const r = toAlphaTab(readScore(x), { view: 'both', outOfRange: { maxFret: 24, color: red } });
+		const ns = r.score.tracks[0].staves[0].bars[0].voices[0].beats.map((b) => b.notes[0]);
+		expect(ns.map((n) => n.realValue)).toEqual([38, 91, 43]);
+		const fretColor = (n: alphaTab.model.Note) => n.style?.colors.get(alphaTab.model.NoteSubElement.GuitarTabFretNumber);
+		expect(ns.map((n) => fretColor(n) === red)).toEqual([true, true, false]);
+	});
+
+	it('plays notes without an accent at 0.65 of an accented one through the Synth Engine', async () => {
+		const { velocityGain } = await import('../src/audio/engine');
+		const r = toAlphaTab(readScore(ODD), { view: 'both' });
+		const file = new alphaTab.midi.MidiFile();
+		const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(file, true);
+		new alphaTab.midi.MidiFileGenerator(r.score, new alphaTab.Settings(), handler).generate();
+		const ons = file.tracks[0].events.filter((e) => e instanceof alphaTab.midi.NoteOnEvent) as alphaTab.midi.NoteOnEvent[];
+		// The first note is accented; the open D string later in the bar (3/8, no accent, no technique) isn't.
+		const accented = ons[0].noteVelocity;
+		const plain = ons.find((e, i) => i > 0 && e.noteKey === ons[0].noteKey)!.noteVelocity;
+		expect([accented, plain]).toEqual([127, 95]);
+		expect(velocityGain(plain) / velocityGain(accented)).toBeCloseTo(0.65, 2);
+	});
+
 	it('accents bar and group starts; eighth pulse for /16 meters', () => {
 		const t = readScore(ODD).tracks[0];
 		const r = resolveMeasures(t);

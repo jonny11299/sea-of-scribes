@@ -19,7 +19,7 @@ import { type Letter, letterToMidi, scaleStep, parseKey, halfStepSpelling } from
 import { applyTuplet, parseTupletEntry } from './tuplets';
 import { locate, leaves, leavesOf, siblingRange, type Leaf, type Location } from './tree';
 import { type Item, item, flatten, growInto, pack } from './reflow';
-import { fingerChord, runFinger, pitchOf, refingerPitch, MAX_FRET, transposeShapes, transposePitches, retargetPitches } from './fingering';
+import { fingerChord, runFinger, pitchOf, refingerPitch, MAX_FRET, transposePitches, retargetPitches, outOfRange } from './fingering';
 import { openStrings, type TuningDef } from './tunings';
 import { readScore, writeScore } from './scoreXml';
 import type { RenderResult } from './quantize';
@@ -366,6 +366,19 @@ export class Editor {
 		this.emit();
 	}
 
+	/**
+	 * After an edit: says when notes landed outside what the tuning can play. They are written anyway; Tab shows
+	 * their frets in red (negative below the open string).
+	 */
+	private flagRange(notes: { pitches: Pitch[] }[]) {
+		const n = notes.filter((e) => e.pitches.some((p) => outOfRange(p.fret, this.settings.maxFret))).length;
+		if (n)
+			this.message =
+				n === 1
+					? 'Out of range for this tuning: its fret is red on Tab'
+					: `${n} notes are out of range for this tuning: their frets are red on Tab`;
+	}
+
 	undo() {
 		const s = this.undoStack.pop();
 		if (!s) return;
@@ -669,8 +682,9 @@ export class Editor {
 			const key = this.resolved()[this.cursor.measure]?.key ?? 0;
 			const midi = letterToMidi(letter, key, prevMidi);
 			f = this.fingerAt(midi, this.cursor.id);
-			if (!f) throw new Error(`${letter} is out of range for this tuning`);
+			if (!f) throw new Error(`No string for ${letter}`);
 			this.writePitches(f);
+			this.flagRange([{ pitches: f }]);
 			this.advance();
 		}) && this.sound(f!);
 	}
@@ -730,8 +744,9 @@ export class Editor {
 			this.cursor = { measure: measureIndex, id: null };
 			if (midi !== undefined) {
 				const f = this.fingerAt(midi, null);
-				if (!f) throw new Error('That pitch is out of range for this tuning');
+				if (!f) throw new Error('No string for that pitch');
 				this.writePitches(f);
+				this.flagRange([{ pitches: f }]);
 			} else if (view === 'tab') this.writePitches([{ str: this.string, fret: 0 }]);
 			else {
 				const prev = this.previousNote();
@@ -754,8 +769,9 @@ export class Editor {
 			if (view === 'tab') this.writePitches([{ str: this.string, fret: 0 }]);
 			else {
 				const f = midi !== undefined ? this.fingerAt(midi, id) : [this.defaultPitch()];
-				if (!f) throw new Error('That pitch is out of range for this tuning');
+				if (!f) throw new Error('No string for that pitch');
 				this.writePitches(f);
+				this.flagRange([{ pitches: f }]);
 			}
 			this.entryDur = dur;
 		}) && this.soundNote();
@@ -793,6 +809,7 @@ export class Editor {
 			note.pitches = f
 				.map((p, i) => (i < midis.length ? { ...note.pitches[i], str: p.str, fret: p.fret } : p))
 				.sort((a, b) => a.str - b.str);
+			this.flagRange([note]);
 			added = true;
 		}) && added && this.sound(note.pitches);
 	}
@@ -837,7 +854,7 @@ export class Editor {
 					// A single note follows the run of notes before it onto the right string.
 					const run = n.pitches.length === 1 ? runFinger(target, t, this.runBefore(n.id), this.settings.maxFret) : null;
 					const r = run ? { ...p, ...run } : refingerPitch(p, target, t, this.settings.maxFret);
-					if (!r) throw new Error('That pitch is out of range for this tuning');
+					if (!r) throw new Error('No string for that pitch');
 					const { spell: _s, ...rest } = r;
 					void _s;
 					const sp = kind === 'octave' ? p.spell : halfStepSpelling(midi, target, key, p.spell);
@@ -852,6 +869,7 @@ export class Editor {
 								throw new Error("Can't finger that chord");
 							})());
 			}
+			this.flagRange(notes);
 		}) && this.soundNote(notes.find((n) => n.id === this.cursor.id) ?? notes[notes.length - 1]);
 	}
 
@@ -1515,27 +1533,31 @@ export class Editor {
 		return this.track.measures.flatMap((m: Measure) => m.events);
 	}
 
-	/** Transposes the selection (or the whole track) keeping shapes or keeping pitches playable. */
-	transpose(semitones: number, mode: 'shapes' | 'pitches') {
+	/**
+	 * Transposes the selection (or the whole track) by half steps. The tab follows: each note keeps its string
+	 * when it can, so shapes slide along the neck. Notes the tuning can't reach are written anyway, red on Tab.
+	 */
+	transpose(semitones: number) {
 		this.edit(() => {
 			const ev = this.scopeEvents();
-			if (mode === 'shapes') transposeShapes(ev, semitones, this.settings.maxFret);
-			else transposePitches(ev, semitones, this.tuning, this.settings.maxFret);
+			transposePitches(ev, semitones, this.tuning, this.settings.maxFret);
+			this.flagRange([...walk(ev)].filter((e): e is NoteEvent => e.kind === 'note'));
 		});
 	}
 
-	/** Picks up a different instrument. keep 'frets' leaves fingerings; 'pitches' re-fingers to keep the sound. */
-	setTuning(def: TuningDef, keep: 'frets' | 'pitches') {
+	/** A new tuning for the instrument. The notes keep their pitches; the tab is re-fingered to match. */
+	setTuning(def: TuningDef) {
 		this.edit(() => {
 			const from = this.tuning;
-			if (keep === 'pitches')
-				retargetPitches(this.track.measures.flatMap((m) => m.events), from, def, 0, this.settings.maxFret);
+			const events = this.track.measures.flatMap((m) => m.events);
+			retargetPitches(events, from, def, 0, this.settings.maxFret);
 			const i = this.score.tunings.findIndex((t) => t.id === def.id);
 			if (i >= 0) this.score.tunings[i] = structuredClone(def);
 			else this.score.tunings.push(structuredClone(def));
 			this.track.tuning = def.id;
 			// Drop tunings no track uses any more.
 			this.score.tunings = this.score.tunings.filter((t) => this.score.tracks.some((tr) => tr.tuning === t.id));
+			this.flagRange([...walk(events)].filter((e): e is NoteEvent => e.kind === 'note'));
 		});
 	}
 

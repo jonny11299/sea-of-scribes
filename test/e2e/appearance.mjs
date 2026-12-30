@@ -100,7 +100,9 @@ for (const theme of [
 	'inkmoon',
 	'heathermist',
 	'jade',
-	'mossbrook'
+	'mossbrook',
+	'charcoal',
+	'silverpoint'
 ]) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	const look = () =>
@@ -137,7 +139,9 @@ for (const theme of [
 	'inkmoon',
 	'heathermist',
 	'jade',
-	'mossbrook'
+	'mossbrook',
+	'charcoal',
+	'silverpoint'
 ]) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	sizes.add(await size());

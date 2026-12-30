@@ -339,7 +339,7 @@ describe('editor: meter, grouping, key, tempo', () => {
 });
 
 describe('editor: tuning', () => {
-	it('keep pitches re-fingers; keep frets leaves fingerings', () => {
+	it('changing the tuning keeps the pitches and re-fingers the tab', () => {
 		const ed = fresh();
 		ed.right('tab');
 		ed.moveString(1);
@@ -348,11 +348,22 @@ describe('editor: tuning', () => {
 		ed.moveString(1);
 		ed.moveString(1); // string 6
 		ed.fret(2);
-		ed.setTuning(findPreset('drop-d')!, 'pitches');
+		ed.setTuning(findPreset('drop-d')!);
 		expect((notes(ed)[0] as NoteEvent).pitches[0]).toEqual({ str: 6, fret: 4 });
-		ed.setTuning(findPreset('standard')!, 'frets');
-		expect((notes(ed)[0] as NoteEvent).pitches[0]).toEqual({ str: 6, fret: 4 });
+		ed.setTuning(findPreset('standard')!);
+		expect((notes(ed)[0] as NoteEvent).pitches[0]).toEqual({ str: 6, fret: 2 });
 		expect(ed.score.tunings.map((t) => t.id)).toEqual(['standard']);
+	});
+
+	it("a note the new tuning can't reach stays, with a negative fret and a message", () => {
+		const ed = fresh();
+		ed.right('tab');
+		for (let i = 0; i < 5; i++) ed.moveString(1); // string 6
+		ed.fret(0); // E2
+		const up = { id: 'up', name: 'F standard', group: 'Custom' as const, kind: 'guitar' as const, strings: ['F2', 'A#2', 'D#3', 'G#3', 'C4', 'F4'] };
+		ed.setTuning(up);
+		expect((notes(ed)[0] as NoteEvent).pitches[0]).toEqual({ str: 6, fret: -1 });
+		expect(ed.message).toMatch(/out of range.*red on Tab/i);
 	});
 });
 

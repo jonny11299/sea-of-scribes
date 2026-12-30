@@ -34,6 +34,7 @@ interface Host {
 	libraryAddSample(file: string, bytes: Uint8Array): Promise<string>;
 	libraryOpen(kind: 'presets' | 'samples'): Promise<void>;
 	confirmDiscard(message: string): Promise<boolean>;
+	askSaveRenamed(from: string, to: string): Promise<'new' | 'rename' | null>;
 	closeNow(): void;
 	exitFullscreen(): void;
 	onMenu(fn: (action: string) => void): () => void;
@@ -145,6 +146,21 @@ export async function chooseSaveFolder(name: string, current: string | null): Pr
  * A saved project's new name. Desktop: its folder is renamed. The browser can't rename a folder, so there the
  * name changes and the folder keeps its own.
  */
+/**
+ * The folder a saved project is in, by name. Desktop only: in the browser a project's name isn't tied to its
+ * folder (it can't rename one), so there is nothing to compare.
+ */
+export function savedFolderName(dir: string | null): string | null {
+	if (!host || !dir) return null;
+	return dir.split(/[\\/]/).filter(Boolean).pop() ?? null;
+}
+
+/** Saving a renamed project (desktop): a new project under the new name, or this one's folder renamed. */
+export async function askSaveRenamed(from: string, to: string): Promise<'new' | 'rename' | null> {
+	if (host) return host.askSaveRenamed(from, to);
+	return 'rename';
+}
+
 export async function renameProject(dir: string, name: string): Promise<{ dir: string; name: string }> {
 	if (host) return bridged(host.renameProject(dir, name));
 	return { dir, name };

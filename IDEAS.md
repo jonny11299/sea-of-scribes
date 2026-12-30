@@ -11,7 +11,8 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [3b. VST3 instrument and effects](#3b-vst3-instrument-and-effects)                        | 6–7/10 first version, 9/10 full | Keeping the sidecar in sync with the app |
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a built; rest 2/10 | Instrument colours that clash or vanish on one background |
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes 6/10 | Art covering music or controls; licences for the art |
-| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Keyboard 4/10; tab 6–7/10 | Keeping the tab's timeline and the score's measures in step |
+| [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Keyboard 4/10; tab 6–7/10; the arrangement view of 2026-12-29 nearer 8/10 | Keeping the tab's timeline and the score's measures in step |
+| [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | 6/10 (sound); notation more | Writing drums readably on the score |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
@@ -347,3 +348,144 @@ Why B fits:
 - Does a take on the Record tab belong to one instrument, or can a keyboard split (left hand to bass, right to lead)?
 - Is the piano roll editable (fix a wrong note before quantizing), or view-only in the first version?
 
+### 6, as described again 2026-12-29: an arrangement view
+
+**As written**
+
+> Really dig into the recording view, which will be inspired by the ableton Arrangement view and let us select an audio
+> file, zoom in and out left-to-right wise (for scaling, like in most daws), and add instruments for tracking there.
+> We'll track as midi, and we'll also have play, record, stop, etc. A toggle for having the view follow the playback
+> along it, or having the window stay static unless scaled by the user. The main thing we have to do here is record midi
+> in, and play sound from the synth engine along with our midi, and then the midi notes will be dropped in on our custom
+> xml for recordings which remembers their exact location. Then we'll have to have some workflow for assembling a sheet
+> music xml file from those recording files. I think we'll need to have an offset knob and a quantize knob, so that we
+> control how deeply (1/8th note vs 1/16th note vs 1/16th note + 1/16th T note) it gets quantized. The offset knob will
+> help us nudge notes so that if there's latency that keeps placing notes to the right or left of where they should be,
+> we can nudge the whole midi track so that it lines up. We might have to nudge each measure independently, idk. In
+> general this note is mainly for playing recordings and recording midi input and playing back midi input with the
+> synth engine, and adjusting it. We'll also need a mixer so we can change levels of the master track (the audio track
+> serving as the backbone) compared to the midi audio. We'll also need to be able to change the BPM, and probably render
+> vertical lines for each measure, and be able to change time signature and stuff. Maybe even lines for each measure and
+> each beat. Actually shoot - the whole ableton "adaptive grid" vs "fixed grid" options are so cool, I like what they
+> do, let's take inspo from that.
+
+The owner attached a screenshot of Ableton Live's arrangement right-click menu. The grid part of it lists:
+**Adaptive Grid:** Widest, Wide, Medium, Narrow (ticked), Narrowest. **Fixed Grid:** 8 Bars, 4 Bars, 2 Bars, 1 Bar,
+1/2, 1/4, 1/8, 1/16, 1/32, Off. **Triplet Grid** (⌘3).
+
+**Interpretation.** This settles the shape above: **B, a Record tab of its own**, laid out like a DAW's arrangement.
+
+- **Lanes on one time axis, left to right:**
+  - an **audio lane**: an audio file chosen by the user, the backbone the parts are played against (this takes in
+    [idea 1](#1-mixer-play-an-audio-file-with-the-score));
+  - one **MIDI lane per instrument** being tracked; instruments can be added here.
+- **Zoom** horizontally, as in a DAW (the vertical size stays).
+- **Transport:** Play, Record, Stop, as in the top bar.
+- **Follow toggle:** on, the view scrolls with the playhead; off, it stays put unless the user scrolls or zooms.
+- **Recording:** MIDI in from the guitar (or a keyboard), heard through the Synth Engine live while it's played. The
+  notes are kept in the take file (`src/engine/take.ts`, our own XML) at their exact times, unquantized.
+- **From takes to the score:** a workflow to turn the take files into the score's XML. That's today's render step
+  (`RenderPanel.svelte`), with:
+  - a **quantize** control picking how fine the grid is: 1/8, 1/16, or mixed grids like 1/16 plus 1/16 triplets (the
+    render panel already allows more than one grid at once);
+  - an **offset** control that nudges the whole MIDI lane earlier or later, to undo steady latency; maybe per
+    measure too, if the timing drifts (open question).
+- **Mixer:** levels of the audio lane against the MIDI parts (the Mixer side tab exists; it gains the audio lane).
+- **Tempo and meter:** change the BPM and time signature here; the view draws a line per measure, and per beat.
+- **Grid, after Ableton's:**
+  - **Fixed grid:** lines every 8, 4, 2 or 1 bars, or every 1/2 … 1/32, or none (Off), whatever the zoom.
+  - **Adaptive grid:** the grid gets finer as you zoom in and coarser as you zoom out, so lines stay a comfortable
+    distance apart on screen. The five settings (Widest … Narrowest) pick how far apart.
+  - **Triplet grid:** the same, divided in threes.
+  - Snapping (when the offset or a marker is dragged) follows the grid.
+
+**To decide** (adding to the list above)
+
+- Is the offset per lane, per take, or per measure? Suggested: per lane first; per measure only if drift turns out to be
+  a real problem (then a "this measure starts here" marker, as idea 1 suggests, may be the better tool).
+- Is the quantize control the render panel's grid choice, or a strength (how far each note moves toward the grid), as
+  in DAWs? The note reads as the grid choice ("how deeply … 1/8th vs 1/16th").
+- Does the view show MIDI as a piano roll, as notes on strings (tab-like), or both?
+- Which part follows the other when the BPM changes: the audio lane keeps its timing; the MIDI lanes keep their beats?
+
+## 7. Drums: a Drum Sampler with 64 pads
+
+Asked 2026-12-29.
+
+**As written**
+
+> include drums, letting us change the current instrument type to "drums." When an instrument is of type "drums", it
+> will replace the "waveform synth" and "sampler" tabs with one titled "Drum Sampler" which contains a 4x4 grid of sample
+> squares, inspired by the MPC and the Ableton "drum rack." These pads will let you drag and drop samples onto them, and
+> then when you click on a sample, you can modify each sample's start, end, ADSR, and filter controls (we can continue
+> with the same filter, filter env, amp env setup that we currently have, though we may want to stack the filter on top
+> of the filter envelope instead of to the left of it for space purposes). So the 16 MPC pads will be on the left,
+> filter controls on the right. Selecting a sample by clicking on it will open that sample's filter and amp settings.
+> Each pad should also have a "gain" control, as well as "select start" and "select end" that lets us control the
+> playback of the sample. We should have a button "Assign current env to all pads" for both the filter and amp env. We
+> should have the lowest pad start on C3 and rise chromatically. We should have 64 possible pads, and the MPC-style view
+> shows these different "octaves" to the left of the 16 pads, so we have 4 little squares arranged in a vertical column
+> that we can click on and it will highlight that bank with our instrument color and it brings up that group of 16 pads
+> to edit. All pads are playable from the sheet music at all times, there are 64 pads. If this is confusing let me know,
+> it's basically a drum sampler inspired by the MPC and the Ableton Drum Rack in which we can assign samples to pads and
+> modify each sample's transport controls.
+
+**Interpretation**
+
+- **An instrument has a type:** today every instrument is melodic. A new type, **drums**, can be chosen for the current
+  instrument.
+- **A drums instrument's Synth Engine page:** the Waveform Synth and Sampler panels give way to one panel, **Drum
+  Sampler**. The Preset card and the Effects stay (presumably).
+- **Layout, left to right:**
+  - a **bank column**: 4 small squares stacked vertically, one per bank of 16 pads. Clicking one highlights it in the
+    instrument's colour and shows its 16 pads;
+  - the **pads**: a 4 × 4 grid, as on an MPC;
+  - the **selected pad's settings**: the filter with its filter envelope stacked under it (not beside it, to save
+    width), and the amp envelope, the same controls the sampler has now.
+- **64 pads in all** (4 banks × 16), each a key: the lowest pad is C3 and they rise a half step at a time. Every pad can
+  be played from the score at any time, whichever bank is on screen.
+- **Each pad:** drag and drop a sample onto it, or load one. Its controls:
+  - **Gain**;
+  - **Start** and **End** ("select start", "select end"): which part of the sample plays, probably dragged on its
+    waveform as the slots' Start is now;
+  - **Filter, filter envelope, amp envelope** (ADSR), its own.
+- **Clicking a pad selects it** and shows its settings.
+- **"Assign current env to all pads"**, once for the filter envelope and once for the amp envelope: copies the selected
+  pad's envelope to all 64 pads.
+
+**How it fits**
+
+- `SampleSlots.svelte` already has a slot's waveform, Start, Tune and Vol; the engine (`src/audio/engine.ts`) already
+  plays samples per voice through a filter, filter envelope and amp envelope. A pad is close to a slot with its own
+  envelopes, and a drums instrument is a sampler with 64 of them, each keyed to one note.
+- The sample library, drag and drop, and copying samples into a song's `sounds/` folder are built.
+- Decoded samples are already shared and dropped when unused (`instruments.ts`), which keeps 64 pads' memory in check.
+
+**Watch out for**
+
+- **Notation:** this is the biggest open piece. Drums are usually written on a percussion staff, with each instrument
+  on its own line and notehead (alphaTab can draw this, with a drum map). A plain staff of pitches C3 upward would be
+  hard to read. And the Tab page means nothing for drums.
+- **Entering drum notes:** today A–G type a pitch, which for drums means a pad. Fine for a few pads; with 64, a pad
+  picker or recording from pads may be needed.
+- **One-shot vs gate:** drum samples usually play to the end (or to End) whatever the note's length; melodic samples
+  stop at the note's end. Pads probably need one-shot by default.
+- **Choke groups** (an open hi-hat cut off by the closed one), a common drum-rack feature, not asked for.
+
+**Decided (2026-12-29): the lowest pad is MIDI 36**, and the 64 pads run MIDI 36–99. The owner: "Not sure on drums
+midi exactly, just make it good. want to be able to finger drum starting on some reasonable C key for the lowest kick
+drum." MIDI 36 is a C. It is:
+
+- the kick drum in General MIDI, so drum MIDI files and other software's kits line up;
+- where Ableton's Drum Rack and most MPC-style pad controllers start, so a pad controller plays bank 1 out of the box.
+
+Ableton names that key C1 (the app's sample file names use that naming, C3 = 60); the score's names (C4 = 60) call it
+C2. The Drum Sampler should label pads by the Ableton name to match the file names, and say which naming it uses.
+This replaces the "lowest pad start on C3" in the request.
+
+**To decide**
+
+- Does clicking a pad also play it?
+- Does a drums instrument keep the Preset card (save a whole kit as a preset)?
+- How are drum parts shown on Notate (see Notation above), and is the Tab page hidden for them?
+- Per-pad tune, pan, or reverse: not asked for; add later if wanted.

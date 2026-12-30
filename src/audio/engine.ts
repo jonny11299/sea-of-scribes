@@ -87,7 +87,7 @@ function envRelease(p: Param, e: Env, t: number) {
 	p.setTargetAtTime(0, t, Math.max(e.r, TIME_MIN) / 1000 / ENV_CURVE);
 }
 
-function velocityGain(vel: number): number {
+export function velocityGain(vel: number): number {
 	return Math.pow(Math.min(127, Math.max(1, vel)) / 127, 1.5);
 }
 

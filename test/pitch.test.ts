@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseNoteName, spell, spellingToString, scaleStep, letterToMidi, parseKey, keyName, midiToName } from '../src/engine/pitch';
 import { openStrings, PRESETS, findPreset } from '../src/engine/tunings';
-import { fingerChord, pitchOf, transposeShapes, transposePitches, retargetPitches } from '../src/engine/fingering';
+import { fingerChord, pitchOf, transposePitches, retargetPitches, outOfRange } from '../src/engine/fingering';
 import { note, chord } from '../src/engine/model';
 import { frac } from '../src/engine/fraction';
 
@@ -72,13 +72,41 @@ describe('fingering and transpose', () => {
 		expect(f.map((p) => pitchOf(std, p))).toEqual([40, 47, 52]);
 	});
 
-	it('keep shapes: frets move, strings stay', () => {
+	it('transposing slides shapes along their strings when it can', () => {
 		const ev = [note(frac(1, 8), 6, 3), chord(frac(1, 8), [{ str: 5, fret: 5 }, { str: 4, fret: 5 }])];
-		transposeShapes(ev, 2);
+		transposePitches(ev, 2, std);
 		expect(ev[0].kind === 'note' && ev[0].pitches[0]).toEqual({ str: 6, fret: 5 });
-		expect(() => transposeShapes(ev, -6)).toThrow();
-		// All or nothing: nothing moved on failure.
-		expect(ev[0].kind === 'note' && ev[0].pitches[0].fret).toBe(5);
+		expect(ev[1].kind === 'note' && ev[1].pitches).toEqual([
+			{ str: 5, fret: 7 },
+			{ str: 4, fret: 7 }
+		]);
+	});
+
+	it("a pitch the tuning can't reach is written anyway, its fret out of range", () => {
+		// D2 in standard: two half steps below the low E string.
+		expect(fingerChord([38], std)).toEqual([{ str: 6, fret: -2 }]);
+		// Past the 24th fret of the high E string.
+		expect(fingerChord([64 + 27], std)).toEqual([{ str: 1, fret: 27 }]);
+		expect([outOfRange(-1), outOfRange(0), outOfRange(24), outOfRange(25)]).toEqual([true, false, false, true]);
+		// A playable fingering always wins over an unplayable one, even on the string asked for (A2 on the D string
+		// would be fret −5).
+		const a2 = fingerChord([45], std, [4])![0];
+		expect(outOfRange(a2.fret)).toBe(false);
+		expect(pitchOf(std, a2)).toBe(45);
+		// Only more notes than strings is refused.
+		expect(fingerChord([40, 45, 50, 55, 59, 64, 69], std)).toBeNull();
+	});
+
+	it('transposing below the lowest string goes negative instead of refusing', () => {
+		const ev = [note(frac(1, 4), 6, 1)]; // F2
+		transposePitches(ev, -3, std); // D2
+		expect(ev[0].kind === 'note' && ev[0].pitches[0]).toEqual({ str: 6, fret: -2 });
+	});
+
+	it('a chord stretching past 5 frets is allowed, not refused', () => {
+		// E2 open, then a fret-9 C#3 on the A string and a fret-2 E3 on D: only spread voicings exist for some.
+		const f = fingerChord([40, 54, 71], std)!;
+		expect(f.map((p) => pitchOf(std, p))).toEqual([40, 54, 71]);
 	});
 
 	it('keep pitches: re-fingers for a new tuning', () => {

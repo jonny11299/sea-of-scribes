@@ -149,8 +149,10 @@
 		</div>
 
 		<div class="file">
-			<button onclick={actions.openProject}>Open</button>
-			<button onclick={() => actions.saveProject()}>Save</button>
+			<button title="New project ({isMac ? '⌘' : 'Ctrl+'}N)" onclick={actions.newProject}>New</button>
+			<button title="Open a project ({isMac ? '⌘' : 'Ctrl+'}O)" onclick={actions.openProject}>Open</button>
+			<button title="Save ({isMac ? '⌘' : 'Ctrl+'}S)" onclick={() => actions.saveProject()}>Save</button>
+			<button title="Save as a new project ({isMac ? '⇧⌘' : 'Ctrl+Shift+'}S)" onclick={() => actions.saveProject(true)}>Save As</button>
 			<div class="export">
 				<button
 					aria-haspopup="true"

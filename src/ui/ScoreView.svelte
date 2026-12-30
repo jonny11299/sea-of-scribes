@@ -143,7 +143,9 @@
 					clickTrack: true,
 					accentGroups: app.settings.accentGroups,
 					groupSize: app.settings.groupSize,
-					title: ''
+					title: '',
+					// Notes the tuning can't reach: their tab fret in the theme's error red.
+					outOfRange: { maxFret: app.settings.maxFret, color: cssColor('--bad') }
 				});
 				app.warnings = result.warnings;
 				applyTheme(api.settings);

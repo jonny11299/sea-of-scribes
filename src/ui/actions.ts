@@ -16,8 +16,14 @@ function errorText(e: unknown) {
 	return e instanceof Error ? e.message : String(e);
 }
 
+/** A saved project renamed in the top bar whose folder still has the old name (desktop): not saved yet. */
+function renamedSinceSave(): string | null {
+	const folder = platform.savedFolderName(app.project.dir);
+	return folder && folder !== app.project.name ? folder : null;
+}
+
 async function okToDiscard(): Promise<boolean> {
-	if (!editor().dirty) return true;
+	if (!editor().dirty && !renamedSinceSave()) return true;
 	return platform.confirmDiscard('Discard unsaved changes?');
 }
 
@@ -65,6 +71,18 @@ export async function saveProject(saveAs = false) {
 	let started = false;
 	try {
 		let dir = app.project.dir;
+		// Renamed since the last save: a new project (Save As, the old folder left alone), or this one renamed.
+		const was = saveAs ? null : renamedSinceSave();
+		if (was && dir) {
+			const choice = await platform.askSaveRenamed(was, app.project.name);
+			if (!choice) return;
+			if (choice === 'new') saveAs = true;
+			else {
+				const r = await platform.renameProject(dir, app.project.name);
+				dir = r.dir;
+				app.project = { dir: r.dir, name: r.name };
+			}
+		}
 		if (!dir || saveAs) dir = await platform.chooseSaveFolder(app.project.name, app.project.dir);
 		if (!dir) return;
 		started = true;
@@ -89,7 +107,10 @@ export async function saveProject(saveAs = false) {
 	}
 }
 
-/** The name in the top bar. A saved project's folder takes the new name too (desktop). */
+/**
+ * The name in the top bar. Only the name changes: a saved project's next Save asks whether it is a new project or
+ * this one renamed (desktop), so renaming never moves a folder by itself.
+ */
 export async function renameProject(text: string): Promise<boolean> {
 	const name = platform.folderName(text.trim());
 	if (!name) {
@@ -99,14 +120,11 @@ export async function renameProject(text: string): Promise<boolean> {
 	if (name === app.project.name) return true;
 	try {
 		const dir = app.project.dir;
-		if (dir) {
-			const r = await platform.renameProject(dir, name);
-			app.project = { dir: r.dir, name: r.name };
-			say(platform.inElectron ? `Renamed to ${r.name}, folder too` : `Renamed to ${r.name}. In the browser its folder keeps its name; Save As makes a new one.`);
-		} else {
-			app.project = { dir: null, name };
-			say(`Named ${name}. Saving makes a folder of that name.`);
-		}
+		app.project = { dir, name };
+		if (!dir) say(`Named ${name}. Projects are saved as a folder of that name.`);
+		else if (platform.savedFolderName(dir))
+			say(`Renamed to ${name}. Save asks whether it's a new project or this one renamed.`);
+		else say(`Renamed to ${name}. In the browser its folder keeps its name; Save As makes a new one.`);
 		return true;
 	} catch (e) {
 		say(`Rename failed: ${errorText(e)}`);

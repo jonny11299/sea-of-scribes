@@ -175,7 +175,7 @@ ipcMain.handle('project:choose-save', async (_e, name: string, current: string |
 		title: 'Save project',
 		buttonLabel: 'Save',
 		nameFieldLabel: 'Project name:',
-		message: 'Makes a folder of this name for the score, takes and sounds.',
+		message: 'Projects are saved as a folder.',
 		defaultPath: current ? path.join(path.dirname(current), base) : base,
 		properties: ['createDirectory', 'showOverwriteConfirmation']
 	});
@@ -316,6 +316,22 @@ ipcMain.handle('export:save', async (_e, bytes: Uint8Array, defaultName: string,
 	if (r.canceled || !r.filePath) return null;
 	await fs.writeFile(r.filePath, Buffer.from(bytes));
 	return r.filePath;
+});
+
+/**
+ * Save after renaming a saved project: a new project under the new name (Save As; the old folder is left as it
+ * was), or the same project with its folder renamed.
+ */
+ipcMain.handle('project:ask-save-renamed', async (_e, from: string, to: string) => {
+	const r = await dialog.showMessageBox(win!, {
+		type: 'question',
+		buttons: ['Save as New Project', 'Rename Existing Project', 'Cancel'],
+		defaultId: 0,
+		cancelId: 2,
+		message: 'Do you want to save as a new project, or modify the name of the existing project?',
+		detail: `This project’s folder is “${from}”; its name is now “${to}”. A new project leaves “${from}” as it was.`
+	});
+	return r.response === 0 ? 'new' : r.response === 1 ? 'rename' : null;
 });
 
 ipcMain.handle('app:confirm-discard', async (_e, message: string) => {

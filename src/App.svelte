@@ -298,6 +298,18 @@
 	:global([data-theme='mossbrook']) .score::after {
 		background-image: url('./assets/art/vine-r-mossbrook.svg');
 	}
+	:global([data-theme='charcoal']) .score::before {
+		background-image: url('./assets/art/vine-l-charcoal.svg');
+	}
+	:global([data-theme='charcoal']) .score::after {
+		background-image: url('./assets/art/vine-r-charcoal.svg');
+	}
+	:global([data-theme='silverpoint']) .score::before {
+		background-image: url('./assets/art/vine-l-silverpoint.svg');
+	}
+	:global([data-theme='silverpoint']) .score::after {
+		background-image: url('./assets/art/vine-r-silverpoint.svg');
+	}
 	@container (max-width: 1250px) {
 		.score::before,
 		.score::after {

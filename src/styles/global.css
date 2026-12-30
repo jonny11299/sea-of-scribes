@@ -217,12 +217,13 @@
 }
 
 /*
- * Every dark theme (Dark, Rosesmoke, Ink Moon; src/ui/themes.ts): dark screens with glowing traces, instruments at
+ * Every dark theme (Dark, Rosesmoke, Ink Moon, Charcoal; src/ui/themes.ts): dark screens with glowing traces, instruments at
  * full neon and an off-white EQ trace.
  */
 [data-theme='dark'],
 [data-theme='rosesmoke'],
-[data-theme='inkmoon'] {
+[data-theme='inkmoon'],
+[data-theme='charcoal'] {
 	--screen-grid: color-mix(in srgb, var(--glow) 22%, transparent);
 	--screen-shadow: rgb(0 0 0 / 0.6);
 	--dot: #ffffff;
@@ -374,7 +375,8 @@
 [data-theme='papyrus'],
 [data-theme='heathermist'],
 [data-theme='jade'],
-[data-theme='mossbrook'] {
+[data-theme='mossbrook'],
+[data-theme='silverpoint'] {
 	--fx-pedal: #d8321f;
 	--fx-saturator: #b2600c;
 	--fx-eq: #2a2219;
@@ -557,6 +559,87 @@
 
 	--fx-off: #959b90;
 	--fx-eq-screen-text: #444c40;
+}
+
+/*
+ * The greyscale themes: every theme colour a neutral grey, the first instrument middle grey. Instruments 2–32 stay in
+ * colour, as do the effects' own colours and the error red.
+ */
+[data-theme='charcoal'] {
+	/* "Charcoal": soft black and smudged greys. */
+	--bg: #151515;
+	--surface: #1c1c1c;
+	--border: #6c6c6c;
+	--primary: #e6e6e6;
+	--secondary: #9a9a9a;
+	--accent: #b0b0b0;
+
+	--text: #f2f2f2;
+	--text-mute: #f2f2f2aa;
+	--a: #d4d4d4;
+	--a-visited: #a8a8a8;
+	--sheet: #101010;
+	--sheet-edge: #2a2a2a;
+	--rod: #6a6a6a;
+	--heading: #e6e6e6;
+
+	--orn: #a6a6a6;
+	--orn-soft: #cfcfcf;
+
+	/* Middle grey, a shade light so it reads on the black screens. */
+	--glow: #8a8a8a;
+	--glow-theme: #8a8a8a;
+	--screen: #080808;
+	--screen-edge: #2c2c2c;
+	--screen-text: #cfcfcf;
+	--knob-cap: #1f1f1f;
+	--key-white: #dcdcdc;
+	--key-black: #101010;
+
+	--check-bg: #1f1f1f;
+	--check-border: #8a8a8a;
+}
+
+[data-theme='silverpoint'] {
+	/* "Silverpoint": fine grey lines on white paper. */
+	--bg: #e9e9e9;
+	--surface: #f4f4f4;
+	--border: #707070;
+
+	--primary: #474747;
+	--secondary: #d6d6d6;
+	--accent: #5c5c5c;
+	--bad: #d0301f;
+
+	--text: #1c1c1c;
+	--text-mute: #1c1c1cbb;
+	--a: #383838;
+	--a-visited: #5a5a5a;
+	--sheet: #fbfbfb;
+	--sheet-edge: #d6d6d6;
+	--rod: #9a9a9a;
+	--heading: #383838;
+
+	--orn: #6e6e6e;
+	--orn-soft: #a0a0a0;
+
+	/* Middle grey, a shade dark so it reads on the white screens. */
+	--glow: #767676;
+	--glow-theme: #767676;
+	--screen: #ffffff;
+	--screen-edge: #cfcfcf;
+	--screen-grid: color-mix(in srgb, var(--glow) 16%, transparent);
+	--screen-text: #474747;
+	--screen-shadow: rgb(0 0 0 / 0.08);
+	--dot: #1c1c1c;
+	--key-white: #f4f4f4;
+	--key-black: #1c1c1c;
+
+	--check-bg: #ffffff;
+	--check-border: #707070;
+
+	--fx-off: #9a9a9a;
+	--fx-eq-screen-text: #474747;
 }
 
 *,

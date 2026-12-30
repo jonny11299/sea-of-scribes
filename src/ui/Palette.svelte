@@ -18,7 +18,12 @@
 	];
 	const DOT = { glyph: '\uE1E7', mid: 0 };
 	const REST = { glyph: '\uE4E5', mid: 0 };
-	let mode = $state<'shapes' | 'pitches'>('pitches');
+	/**
+	 * The Transpose menu: opens on hover or click (a click only opens: the pointer arriving has opened it already),
+	 * closes when the pointer or focus leaves it, or on Escape.
+	 */
+	let transposeOpen = $state(false);
+	let transposeBox = $state<HTMLElement>();
 
 	const s = $derived.by(() => {
 		void app.rev;
@@ -139,19 +144,57 @@
 			− Measure
 		</button>
 	</div>
-	<div
-		class="group"
-		title="Transposes the selected range, or the whole score when one note or none is selected"
-	>
-		<span class="mute">Transpose {s.range ? 'selection' : 'all'}</span>
-		<button aria-label="Transpose down a half step" onclick={() => ed().transpose(-1, mode)}>
-			−
-		</button>
-		<button aria-label="Transpose up a half step" onclick={() => ed().transpose(1, mode)}>+</button>
-		<select bind:value={mode} aria-label="Transpose mode" onchange={(e) => e.currentTarget.blur()}>
-			<option value="pitches">re-finger</option>
-			<option value="shapes">keep shapes</option>
-		</select>
+	<div class="group">
+		<button
+			class="accidental"
+			disabled={!s.note}
+			title="Sharp: up a half step, spelled as a sharp ({mod}↑)"
+			aria-label="Sharp"
+			onclick={() => ed().movePitch(1, 'half')}><span>♯</span></button
+		>
+		<button
+			class="accidental"
+			disabled={!s.note}
+			title="Flat: down a half step, spelled as a flat ({mod}↓)"
+			aria-label="Flat"
+			onclick={() => ed().movePitch(-1, 'half')}><span>♭</span></button
+		>
+		<div
+			class="menu-wrap"
+			role="presentation"
+			bind:this={transposeBox}
+			onmouseenter={() => (transposeOpen = true)}
+			onmouseleave={() => (transposeOpen = false)}
+			onfocusout={(e) => {
+				if (!transposeBox?.contains(e.relatedTarget as Node)) transposeOpen = false;
+			}}
+			onkeydown={(e) => {
+				if (e.key === 'Escape' && transposeOpen) {
+					e.stopPropagation();
+					transposeOpen = false;
+				}
+			}}
+		>
+			<button
+				class="menu-button"
+				aria-haspopup="menu"
+				aria-expanded={transposeOpen}
+				title="Transposes the selected range, or the whole score when one note or none is selected"
+				onclick={() => (transposeOpen = true)}>Transpose</button
+			>
+			{#if transposeOpen}
+				<div class="menu" role="menu" aria-label="Transpose">
+					<span class="mute">{s.range ? 'The selection' : 'The whole score'}</span>
+					<button role="menuitem" aria-label="Transpose up a half step" onclick={() => ed().transpose(1)}>
+						Up a half step
+					</button>
+					<button role="menuitem" aria-label="Transpose down a half step" onclick={() => ed().transpose(-1)}>
+						Down a half step
+					</button>
+					<span class="mute small">The tab follows, keeping shapes where it can.</span>
+				</div>
+			{/if}
+		</div>
 	</div>
 	<div class="group end">
 		<button disabled={!s.undo} title="Undo ({mod}Z)" onclick={() => ed().undo()}>Undo</button>
@@ -199,8 +242,7 @@
 		margin-left: auto;
 	}
 	/* Hairline and corners come from global.css (every control is styled after these). */
-	button,
-	select {
+	button {
 		min-height: 2.2em;
 		white-space: nowrap;
 		padding-inline: 0.5em;
@@ -231,5 +273,52 @@
 	.zoom {
 		min-width: 4ch;
 		text-align: center;
+	}
+	/* The same height as the other buttons; the sign itself a little larger. */
+	.accidental {
+		min-width: 2.2em;
+		padding-inline: 0.4em;
+	}
+	.accidental span {
+		display: inline-block;
+		font-size: 1.3em;
+		line-height: 0.8;
+	}
+	/* Transpose: a button with a chevron, and its menu hanging below it. */
+	.menu-wrap {
+		position: relative;
+	}
+	.menu-button {
+		padding-right: 1.6em;
+		background-image:
+			linear-gradient(45deg, transparent 50%, var(--text-mute) 50%),
+			linear-gradient(135deg, var(--text-mute) 50%, transparent 50%);
+		background-position:
+			calc(100% - 0.95em) 55%,
+			calc(100% - 0.63em) 55%;
+		background-size: 0.32em 0.32em;
+		background-repeat: no-repeat;
+	}
+	.menu {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		z-index: 20;
+		display: grid;
+		gap: var(--space-3xs);
+		min-width: 13em;
+		/* Joins the button with no gap, so moving the pointer down onto the menu keeps it open. */
+		padding: var(--space-2xs);
+		background: var(--surface);
+		border: var(--hair) solid var(--orn-line);
+		border-radius: var(--radius-card);
+		box-shadow: 0 var(--space-3xs) var(--space-xs) var(--field-shadow);
+	}
+	.menu button {
+		text-align: left;
+	}
+	.small {
+		font-size: calc(var(--step--2) * var(--font-scale) * 0.92);
+		white-space: normal;
 	}
 </style>

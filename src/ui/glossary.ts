@@ -77,7 +77,7 @@ export const GLOSSARY: GlossarySection[] = [
 			{ keys: `${MOD} + T  /  ${MOD} + K`, does: 'Time signature box / key signature box.' },
 			{ keys: `${MOD} + Z  /  ${MOD} + Shift + Z`, does: isMac ? 'Undo / redo.' : 'Undo / redo. Ctrl + Y redoes too.' },
 			{ keys: `${MOD} + C  X  V`, does: 'Copy, cut, paste. Paste writes over the selection from its start; paste again to repeat it after.' },
-			{ keys: `${MOD} + S  /  ${MOD} + Shift + S`, does: 'Save / save as. The first save makes a folder named after the project in the place you pick.' },
+			{ keys: `${MOD} + S  /  ${MOD} + Shift + S`, does: 'Save / save as. Projects are saved as a folder, named after the project, in the place you pick. After a rename, Save asks: a new project, or this one renamed.' },
 			{ keys: 'Click the project name (top right)', does: 'Rename the project; Enter or a click away keeps it, Esc doesn’t. A saved project’s folder is renamed too.' },
 			{ keys: `${MOD} + O  /  ${MOD} + N`, does: 'Open a song / start a new one.' },
 			{ keys: `${MOD} + E`, does: 'Open the export list: Guitar Pro 7 (.gp) or MIDI (.mid). Esc closes it.' }

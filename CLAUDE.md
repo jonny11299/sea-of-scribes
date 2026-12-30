@@ -11,6 +11,8 @@ Read the ones that bear on your task before changing code.
 - [DECISIONS.md](DECISIONS.md): choices the spec didn't make. Add an entry when you make one.
 - [CONTROLS.md](CONTROLS.md): log of every key, click and gesture. When a control is added, changed or removed, add a new
   entry in the same change; don't edit old entries.
+- [BUGS.md](BUGS.md): bugs and small fixes the owner noted while using the app, each in their words and interpreted,
+  waiting to be picked up. When one is fixed, record its choices in DECISIONS.md and remove it.
 - [IDEAS.md](IDEAS.md): possible future features (audio file mixer, more master effects, VST3 sidecar), with
   difficulty and risks. Not approved work: don't build any of it unless asked. When one is picked up, move its spec to
   SPEC.md.

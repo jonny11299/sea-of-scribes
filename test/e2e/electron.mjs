@@ -123,32 +123,66 @@ try {
 	assert.ok(!(await fs.readdir(path.join(project, 'sounds'))).some((f) => f.startsWith('slot3')), 'not copied');
 	console.log('ok   a multi-sample instrument loads and is saved by name');
 
-	// Renaming a saved project renames its folder.
-	await page.locator('.project .name').click();
-	await page.getByRole('textbox', { name: 'Project name' }).fill('Ballad');
-	await page.locator('.cursor').click({ force: true }).catch(() => {}); // a click away keeps the name
-	await page.waitForTimeout(300);
+	// Renaming only renames; Save then asks: a new project, or this one renamed.
+	const answer = (n) =>
+		el.evaluate(({ dialog }, n) => {
+			globalThis.asked = [];
+			const plain = globalThis.plainMessageBox ?? (globalThis.plainMessageBox = dialog.showMessageBox);
+			dialog.showMessageBox = async (w, o) => {
+				if (!o.message.startsWith('Do you want to save as a new project')) return plain.call(dialog, w, o);
+				globalThis.asked.push(o.buttons);
+				return { response: n };
+			};
+		}, n);
+	const rename = async (name) => {
+		await page.locator('.project .name').click();
+		await page.getByRole('textbox', { name: 'Project name' }).fill(name);
+		await page.locator('.cursor').click({ force: true }).catch(() => {}); // a click away keeps the name
+		await page.waitForTimeout(300);
+	};
+	await rename('Ballad');
+	assert.ok(await fs.stat(path.join(project, 'score.xml')), 'renaming leaves the folder as it was');
+	await assert.rejects(fs.stat(path.join(tmp, 'Ballad')));
+	// Rename Existing Project: the folder takes the new name, and the song is saved into it.
+	await answer(1);
+	await menu('Save');
+	await page.waitForTimeout(500);
+	assert.deepEqual(await el.evaluate(() => globalThis.asked), [['Save as New Project', 'Rename Existing Project', 'Cancel']]);
 	project = path.join(tmp, 'Ballad');
 	assert.ok(await fs.stat(path.join(project, 'score.xml')), 'the folder took the new name');
-	await assert.rejects(fs.stat(path.join(tmp, 'My Song')));
+	await assert.rejects(fs.stat(path.join(tmp, 'My Song')), "and the old one isn't made again");
+	// Save as New Project: a new folder; the old project isn't touched.
+	await rename('Ballad 2');
+	const oldTime = (await fs.stat(path.join(project, 'score.xml'))).mtimeMs;
+	await answer(0);
 	await dialogs(project);
-	const before = (await fs.stat(path.join(project, 'score.xml'))).mtimeMs;
-	await page.waitForTimeout(50);
 	await menu('Save');
-	await page.waitForTimeout(400);
-	assert.ok((await fs.stat(path.join(project, 'score.xml'))).mtimeMs > before, 'Save writes to the renamed folder');
-	await assert.rejects(fs.stat(path.join(tmp, 'My Song')), 'and doesn\'t make the old one again');
+	await page.waitForTimeout(500);
+	assert.ok(await fs.stat(path.join(tmp, 'Ballad 2', 'score.xml')), 'a new project folder');
+	assert.equal((await fs.stat(path.join(project, 'score.xml'))).mtimeMs, oldTime, 'the old project is left as it was');
+	project = path.join(tmp, 'Ballad 2');
+	// Cancel saves nothing; once saved, Save no longer asks.
+	await rename('Ballad 3');
+	await answer(2);
+	await menu('Save');
+	await page.waitForTimeout(300);
+	await assert.rejects(fs.stat(path.join(tmp, 'Ballad 3')));
+	await rename('Ballad 2');
+	await answer(1);
+	await menu('Save');
+	await page.waitForTimeout(300);
+	assert.deepEqual(await el.evaluate(() => globalThis.asked), [], 'the name matches its folder again: no question');
 	// Save As never writes into a folder of that name holding other things.
 	const busy = path.join(tmp, 'busy');
-	await fs.mkdir(path.join(busy, 'Ballad'), { recursive: true });
-	await fs.writeFile(path.join(busy, 'Ballad', 'notes.txt'), 'mine');
+	await fs.mkdir(path.join(busy, 'Ballad 2'), { recursive: true });
+	await fs.writeFile(path.join(busy, 'Ballad 2', 'notes.txt'), 'mine');
 	await el.evaluate((_m, b) => (globalThis.saveTo = b), busy);
 	await menu('Save As');
 	await page.waitForTimeout(400);
-	assert.deepEqual(await fs.readdir(path.join(busy, 'Ballad')), ['notes.txt']);
+	assert.deepEqual(await fs.readdir(path.join(busy, 'Ballad 2')), ['notes.txt']);
 	assert.match(await page.locator('.status').textContent(), /already holds other files/);
 	assert.equal((await page.locator('.save-note').textContent()).trim(), 'Saved ✓', 'a refused place is no failed save');
-	console.log('ok   renaming renames the folder; Save As leaves a folder with other files alone');
+	console.log('ok   renaming asks on Save: a new project or this one renamed; Save As leaves a folder with other files alone');
 	// Escape closes the innermost thing first; only an Escape nothing used leaves fullscreen. Failures go in problems,
 	// so one run reports every step. (Not checked here: Escape dropping a range first.)
 	const full = () => el.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());

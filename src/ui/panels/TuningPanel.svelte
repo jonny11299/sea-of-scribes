@@ -2,7 +2,6 @@
 	import { app, editor, saveSettings } from '../state.svelte';
 	import { PRESETS, validateStrings, type TuningDef } from '../../engine/tunings';
 
-	let keep = $state<'frets' | 'pitches'>('frets');
 	let custom = $state(['E2', 'A2', 'D3', 'G3', 'B3', 'E4']);
 	let customName = $state('');
 	let customKind = $state<'guitar' | 'bass'>('guitar');
@@ -21,7 +20,8 @@
 
 	function pick(t: TuningDef) {
 		if (t.id === currentId) return;
-		editor().setTuning($state.snapshot(t) as TuningDef, keep);
+		// The notes keep their pitches; the tab is re-fingered for the new tuning.
+		editor().setTuning($state.snapshot(t) as TuningDef);
 	}
 
 	function saveCustom() {
@@ -47,13 +47,7 @@
 
 <section class="panel">
 	<h2>Tuning</h2>
-	<label class="row">
-		<span>When switching</span>
-		<select bind:value={keep}>
-			<option value="frets">Keep frets (new instrument)</option>
-			<option value="pitches">Keep pitches (re-finger)</option>
-		</select>
-	</label>
+	<p class="mute">Changing the tuning keeps the notes; the tab follows. Notes it can't reach are red on Tab.</p>
 
 	{#each groups as g (g.name)}
 		{#if g.items.length || g.name === 'Custom'}
@@ -95,12 +89,6 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2xs);
-	}
-	.row {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-2xs);
-		align-items: center;
 	}
 	.cards {
 		display: grid;

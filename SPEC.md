@@ -83,7 +83,16 @@ Our own lean XML is the source of truth. Every view (notation, tab, playback, .g
 - **`dur` is the written duration.** Real length comes from the enclosing tuplets.
 - **Techniques (`tech`):** `h` hammer-on, `p` pull-off, `sl` slide, later bends and mutes.
 - **Chords:** a `<chord dur="...">` holding several string/fret pairs.
-- **Transpose** has two modes: keep fingering shapes and move frets, or keep pitches and re-finger.
+- **The notes are what's written; the tab is how to play them.** Transposing (the toolbar's Transpose menu: up or down
+  a half step, on the selection or the whole score) and changing the tuning keep the pitches and re-finger the tab, with
+  no option to pick. Re-fingering keeps each note on its string when the new fret is playable, so a transposed shape
+  slides along the neck; a note changes string only when it must. (Until 2026-12-29 transpose had "keep shapes" and the
+  tuning had "keep frets"; both are gone.)
+- **No pitch is refused for being out of range.** A note the tuning can't reach is written anyway, on the string it is
+  nearest to: below the lowest open string its fret is negative (−1 a half step too low), past the highest fret it is
+  that fret number. Tab draws those frets in the theme's error red, the status bar says how many there are, and they
+  play and export at their real pitch. Only a chord with more notes than strings is refused.
+- **♯ and ♭** on the toolbar raise or lower the selected notes a half step, spelled as a sharp or flat (as Mod+Up / Mod+Down).
 
 * **Key signature:** a measure attribute, e.g. `key="2#"` or `key="3b"`, in force until changed. It drives scale steps (Up/Down in Notate) and spelling.
 * **Spelling:** sharps or flats follow the key signature; a note’s `spell` attribute (e.g. `spell="Gb"`) overrides.
@@ -123,6 +132,8 @@ Three themes shipped first: Light, Dark (the default, “night”), and Papyrus.
 | Heathermist | #ebe5ea | #f6f1ef | #807386 | #2e2833 | #6a567a | MedievalSharp |
 | Jade Pavilion | #dcd8cb | #ebe8de | #5f6656 | #22261f | #34604f | MedievalSharp |
 | Mossbrook | #d8ddd6 | #e8ebe4 | #5d6a58 | #21271e | #4a6135 | MedievalSharp |
+| Charcoal (dark) | #151515 | #1c1c1c | #6c6c6c | #f2f2f2 | #e6e6e6 | MedievalSharp |
+| Silverpoint | #e9e9e9 | #f4f4f4 | #707070 | #1c1c1c | #474747 | MedievalSharp |
 
 - **Rosesmoke:** a charcoal wood at night with a plume of pink smoke, green and gold leaves. Pink primary and trace,
   green ornaments with pink blossoms.
@@ -134,6 +145,9 @@ Three themes shipped first: Light, Dark (the default, “night”), and Papyrus.
   blossom-pink second ink. Its page is a wash too: mist at the top, a blush of blossom low on the left, jade below.
 - **Mossbrook:** a misty stream over mossy boulders. Moss primary, lupine-violet trace and blossoms. Its page is a
   wash: fog at the top, lupines low on the left, moss below.
+- **Charcoal** and **Silverpoint** (greyscale, dark and light): every theme colour a neutral grey, the first
+  instrument middle grey (a shade lighter on Charcoal's black screens, darker on Silverpoint's white ones). Instruments
+  2–32, the effects' own colours and the error red stay in colour.
 - **Papyrus** (repainted): a watercolour on old paper. Cream parchment, a sage-and-moss primary, trace and ornaments,
   coral blossoms, a taupe frame.
 
@@ -399,6 +413,8 @@ Recording captures exact timing into a take file. Turning a take into notation i
 - **Input mapping:** the Mustang is expected to send each string on its own MIDI channel, high E = channel 1 through low E = channel 6 (confirm in build step 2). Fret = incoming note − the Mustang’s open-string note for that channel. Sounding pitch then comes from the selected tuning.
 - **Chords:** notes on different strings arriving within a short window (start at \~30 ms, adjustable) become one chord.
 - **Hammer-ons and pull-offs:** recorded in Synth Mode, where fretting without strumming sounds a note. Written as a slur marked H or P, the standard notation. A tie only joins two notes of the same pitch.
+- **Accents are heard:** playback gives accented notes full velocity (127) and others forte (95), so a note without an
+  accent plays at 0.65 of an accented one's level, set per note before the effects.
 - **Accents:** velocity above a threshold marks the note accented. Hammer-ons and pull-offs are never marked accented: in Synth Mode they reuse the velocity of the last strum.
 - **Defaults need experiments first:** log what the Mustang actually sends in Strum and Synth Mode before setting chord window, legato detection, and accent threshold.
 
@@ -445,7 +461,7 @@ Modelled on Ableton’s Velocity MIDI effect: an input range, an output range, a
 
 ## Tunings
 
-A Tuning panel with preset cards in three groups. Selecting a card works like picking up a different instrument. Card art: placeholder images in v1; guitar and bass photos to be supplied.
+A Tuning panel with preset cards in three groups. Selecting a card retunes the instrument: the notes keep their pitches and the tab is re-fingered (notes it can't reach turn red on Tab). Card art: placeholder images in v1; guitar and bass photos to be supplied.
 
 | Group | Preset | Strings, low to high |
 | --- | --- | --- |
@@ -581,7 +597,7 @@ Suggested order; the builder can change it with good reason. Each step ends with
 3. **Core engine, no UI.** Fraction math, data model, XML read and write, measure fill, tie splitting at barlines, applying and nesting tuplets, transpose. Unit tests for every rule in the Time model section.
 4. **Render and play.** alphaTab adapter. Hand-written test files (23/16, 17/16, nested tuplets) shown as notation and tab and played back.
 5. **.gp export.** Gp7Exporter, opened in Guitar Pro 7. If odd meters or nested tuplets break, fix the adapter or add fallbacks now.
-6. **Save and open** projects: a folder with score.xml and takes/. The folder is named after the project (renamed in the top bar) and made by the app where the user saves.
+6. **Save and open** projects: a folder with score.xml and takes/. The folder is named after the project and made by the app where the user saves. The top bar has New, Open, Save, Save As and Export. Renaming in the top bar changes only the name; on the desktop, the next Save of a saved project asks "Do you want to save as a new project, or modify the name of the existing project?": a new project is a Save As (the old folder is left as it was), the other renames the folder and saves into it.
 7. **Transport bar.** BPM, time signature with grouping, Play and Stop, a click that accents group starts.
 8. **Keyboard editor.** Cursor, click and shift-click selection, the full hotkey table for both views, undo and redo.
 9. **Tuplets and meter changes in the editor.** Tuplet box (N or N:M), nesting, key signatures, tempo and meter changes mid-song.

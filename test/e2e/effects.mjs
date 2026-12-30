@@ -246,8 +246,8 @@ const hs = ([r, g, b]) => {
 const grey = await colors();
 assert.equal(new Set(grey).size, 1, 'all the same grey while off');
 for (const n of names) await effects.getByRole('button', { name: `${n} on` }).click();
-const darkThemes = ['dark', 'rosesmoke', 'inkmoon'];
-for (const theme of [...darkThemes, 'light', 'papyrus', 'heathermist', 'jade', 'mossbrook']) {
+const darkThemes = ['dark', 'rosesmoke', 'inkmoon', 'charcoal'];
+for (const theme of [...darkThemes, 'light', 'papyrus', 'heathermist', 'jade', 'mossbrook', 'silverpoint']) {
 	await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
 	await settle();
 	const [red, orange, eqc] = (await colors()).map(rgb);

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('host', {
 	libraryAddSample: (file: string, bytes: Uint8Array) => ipcRenderer.invoke('library:add-sample', file, bytes),
 	libraryOpen: (kind: string) => ipcRenderer.invoke('library:open', kind),
 	confirmDiscard: (message: string) => ipcRenderer.invoke('app:confirm-discard', message),
+	askSaveRenamed: (from: string, to: string) => ipcRenderer.invoke('project:ask-save-renamed', from, to),
 	closeNow: () => ipcRenderer.send('app:close-now'),
 	exitFullscreen: () => ipcRenderer.send('window:exit-fullscreen'),
 	onMenu: (fn: (action: string) => void) => {

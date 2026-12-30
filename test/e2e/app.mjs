@@ -102,9 +102,29 @@ try {
 		assert.equal((await state()).count, 2);
 		await button('− Measure');
 		assert.equal((await state()).count, 1);
-		await button('Transpose up a half step');
+		// Transpose is a menu: hover opens it, its items stay until the pointer leaves.
+		await page.getByRole('button', { name: 'Transpose', exact: true }).hover();
+		const item = (name) => page.getByRole('menuitem', { name, exact: true }).click();
+		await item('Transpose up a half step');
 		assert.notEqual(frets(await state()), before);
-		await button('Transpose down a half step');
+		await item('Transpose down a half step');
+		assert.equal(frets(await state()), before);
+		await page.mouse.move(5, 600);
+		assert.equal(await page.getByRole('menu', { name: 'Transpose' }).count(), 0, 'closes when the pointer leaves');
+		// A click opens it too (keyboard and touch); Escape closes it.
+		await page.getByRole('button', { name: 'Transpose', exact: true }).click();
+		assert.equal(await page.getByRole('menu', { name: 'Transpose' }).count(), 1);
+		await page.keyboard.press('Escape');
+		await page.mouse.move(5, 600);
+		assert.equal(await page.getByRole('menu', { name: 'Transpose' }).count(), 0);
+		// Sharp and flat: a half step up and back on the selected note.
+		await page.evaluate(() => window.sos.editor().left());
+		const pitch = () => page.evaluate(() => JSON.stringify(window.sos.editor().cursorEvent()?.pitches));
+		const p0 = await pitch();
+		await button('Sharp');
+		assert.notEqual(await pitch(), p0);
+		await button('Flat');
+		assert.equal(await pitch(), p0);
 		await button('Zoom in');
 		await button('Zoom out');
 		await button('Key');
@@ -117,11 +137,11 @@ try {
 		const cards = page.locator('.themes button');
 		assert.deepEqual(
 			(await cards.allInnerTexts()).map((t) => t.trim()),
-			['Light', 'Dark (night)', 'Papyrus', 'Rosesmoke', 'Ink Moon', 'Heathermist', 'Jade Pavilion', 'Mossbrook']
+			['Light', 'Dark (night)', 'Papyrus', 'Rosesmoke', 'Ink Moon', 'Heathermist', 'Jade Pavilion', 'Mossbrook', 'Charcoal', 'Silverpoint']
 		);
 		const look = () =>
 			page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundImage]);
-		for (const [label, id] of [['Rosesmoke', 'rosesmoke'], ['Ink Moon', 'inkmoon'], ['Heathermist', 'heathermist'], ['Jade Pavilion', 'jade'], ['Mossbrook', 'mossbrook']]) {
+		for (const [label, id] of [['Rosesmoke', 'rosesmoke'], ['Ink Moon', 'inkmoon'], ['Heathermist', 'heathermist'], ['Jade Pavilion', 'jade'], ['Mossbrook', 'mossbrook'], ['Charcoal', 'charcoal'], ['Silverpoint', 'silverpoint']]) {
 			await button(label);
 			const [theme, wash] = await look();
 			assert.equal(theme, id);

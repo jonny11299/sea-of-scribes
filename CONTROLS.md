@@ -157,3 +157,9 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Text size (%) number box (50–150, default 110) — Settings › Appearance — type a whole percent (applies as you type) or use the arrows; out-of-range values clamp on Enter or leaving the box; scales text in every theme — text size number box
 - Text size dropdown (70%–130% in steps of 5, default 110%) — Settings › Appearance — replaces the number box; scales text in every theme — text size dropdown
 - Multi-Sample folder (was "Instruments") — Synth Engine › Sampler › Samples — same as before, renamed — folder label
+- ♯ / ♭ buttons — toolbar (Notate, Tab) — the selected notes up / down a half step, spelled as a sharp / flat (as Mod+Up / Mod+Down); disabled with no note selected — bugs pass
+- Transpose menu button — toolbar — replaces "Transpose all − + [re-finger / keep shapes]"; hover or click opens it; Up a half step / Down a half step, on the selection or the whole score; the tab follows; leave, Tab away or Escape closes it — bugs pass
+- Tuning cards — Tuning panel — the "When switching: Keep frets / Keep pitches" dropdown is removed; a card always keeps the pitches and re-fingers the tab — bugs pass
+- New and Save As buttons — top bar, beside Open, Save, Export — the same as Mod+N and Mod+Shift+S — bugs pass
+- Project name — top bar — renaming no longer renames the folder; the next Save (desktop) asks: Save as New Project, Rename Existing Project, or Cancel — bugs pass
+- Charcoal and Silverpoint theme cards — Settings › Appearance — greyscale themes, dark and light — bugs pass
