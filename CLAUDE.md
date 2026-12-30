@@ -13,6 +13,8 @@ Read the ones that bear on your task before changing code.
   entry in the same change; don't edit old entries.
 - [BUGS.md](BUGS.md): bugs and small fixes the owner noted while using the app, each in their words and interpreted,
   waiting to be picked up. When one is fixed, record its choices in DECISIONS.md and remove it.
+- [release.md](release.md): what to check and do before a public release (bug reports, licences, distribution,
+  promotion). A checklist, not approved work.
 - [IDEAS.md](IDEAS.md): possible future features (audio file mixer, more master effects, VST3 sidecar), with
   difficulty and risks. Not approved work: don't build any of it unless asked. When one is picked up, move its spec to
   SPEC.md.
