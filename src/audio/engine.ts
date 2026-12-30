@@ -23,7 +23,9 @@ import { audio } from './context';
 import type { DecodedSample } from './aiff';
 import { FxChain } from './fxChain';
 import { blendGains, zoneFor, type LoadedMulti } from './instruments';
+import { DRUM_LOW } from '../engine/drums';
 import {
+	DRUM_PAD_COUNT,
 	ENV_CURVE,
 	ENV_OCTAVES,
 	FM_MAX_INDEX,
@@ -42,6 +44,8 @@ import {
 const STEAL_S = 0.006;
 const SWITCH_S = 0.01;
 const SYNTHS: SynthId[] = ['wave', 'sampler'];
+/** The most drum hits sounding at once in one part. */
+const DRUM_VOICES = 32;
 
 export interface LoadedSample {
 	buffer: AudioBuffer;
@@ -375,6 +379,12 @@ export class Engine {
 	private fader!: GainNode;
 	private mix = { gain: 1, pan: 0 };
 	private bus!: Record<SynthId, GainNode>;
+	/** The Drum Sampler's output, into the effects like the two synths. */
+	private drumBus!: GainNode;
+	/** A drum part: notes play the Drum Sampler's pads instead of the two synths. */
+	private drums = false;
+	/** Each pad's sample, decoded. */
+	readonly pads: (AudioBuffer | null)[] = Array.from({ length: DRUM_PAD_COUNT }, () => null);
 	private fx: FxChain | null = null;
 	/** The song's tempo, for a delay synced to note values. */
 	private tempo = 120;
@@ -416,6 +426,8 @@ export class Engine {
 		this.fx.output.connect(limiter);
 		this.bus.wave.connect(this.fx.input);
 		this.bus.sampler.connect(this.fx.input);
+		this.drumBus = new GainNode(ctx, { gain: 0 });
+		this.drumBus.connect(this.fx.input);
 		this.update();
 		return ctx;
 	}
@@ -451,6 +463,7 @@ export class Engine {
 		// Headroom: the wave synth is loud and sums per voice.
 		glideTo(this.bus.wave.gain, p.wave.on ? p.wave.level * 0.35 : 0);
 		glideTo(this.bus.sampler.gain, p.sampler.on ? p.sampler.level : 0);
+		if (this.drumBus) glideTo(this.drumBus.gain, this.drums ? p.drums.level : 0);
 		this.fx?.update(p.fx);
 		for (const v of this.voices) {
 			const f = p[v.synth].filter;
@@ -494,6 +507,23 @@ export class Engine {
 		};
 	}
 
+	/** A drum part plays the Drum Sampler; any other part the two synths. */
+	setDrums(on: boolean) {
+		if (on === this.drums) return;
+		this.drums = on;
+		this.releaseAll();
+		this.update();
+	}
+
+	get isDrums(): boolean {
+		return this.drums;
+	}
+
+	/** A pad's sample (null empties it). Several pads and parts can share one buffer. */
+	setPad(pad: number, buffer: AudioBuffer | null) {
+		this.pads[pad] = buffer;
+	}
+
 	/** Puts a loaded multi-sample instrument in a slot (null empties it). */
 	setMulti(slot: number, m: LoadedMulti | null) {
 		this.samples[slot] = m;
@@ -503,12 +533,13 @@ export class Engine {
 		const ctx = this.context();
 		const at = Math.max(t ?? 0, ctx.currentTime);
 		this.prune(ctx.currentTime);
+		if (this.drums) return this.padOn(key, vel, at);
 		for (const id of SYNTHS)
 			if (this.patch[id].on && this.canSound(id)) this.synthOn(id, key, vel, at);
 	}
 
 	noteOff(key: number, t?: number) {
-		if (!this.ctx) return;
+		if (!this.ctx || this.drums) return; // pads are one-shot
 		const at = Math.max(t ?? 0, this.ctx.currentTime);
 		for (const id of SYNTHS) this.synthOff(id, key, at);
 	}
@@ -696,6 +727,33 @@ export class Engine {
 		v.slotGains[i] = out;
 		if (layers.length > 1) v.layerGains[i] = layers.map((l) => l.gain);
 		v.addLayered(out, layers);
+	}
+
+	/**
+	 * A pad hit: its sample from Start to End, through its filter and envelopes. One-shot: the release starts so the
+	 * sound has died away at End, whatever the note's length. A pad hit again cuts its last hit (as a drum
+	 * machine does), and the oldest hits go past DRUM_VOICES.
+	 */
+	private padOn(key: number, vel: number, t: number) {
+		const i = key - DRUM_LOW;
+		const pad = this.patch.drums.pads[i];
+		const buffer = this.pads[i];
+		if (!pad?.src || !buffer) return;
+		const ctx = this.ctx!;
+		for (const v of this.voices) if (v.key === key && v.alive(t)) v.cut(t);
+		const live = this.voices.filter((v) => v.alive(t));
+		if (live.length >= DRUM_VOICES) live.sort((a, b) => a.start - b.start)[0].cut(t);
+		const from = Math.min(1, Math.max(0, pad.start)) * buffer.duration;
+		const to = Math.max(from + 0.001, Math.min(1, Math.max(0, pad.end)) * buffer.duration);
+		const rate = Math.pow(2, pad.tune / 12);
+		const length = (to - from) / rate;
+		const v = new Voice(ctx, 'sampler', key, vel, t, pad.filter, pad.amp, this.drumBus);
+		const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: rate });
+		v.addSource(src, new GainNode(ctx, { gain: Math.pow(10, pad.gain / 20) }));
+		src.start(t, from, to - from);
+		v.attack(t, true, pad.amp, pad.filter.env, null);
+		v.noteOff(t + Math.max(0.001, length - Math.max(pad.amp.r, TIME_MIN) / 1000));
+		this.voices.push(v);
 	}
 
 	/** Makes room for one more voice of `synth`, cutting the oldest (released ones first). */

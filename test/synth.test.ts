@@ -15,6 +15,7 @@ import {
 	tuneForRoot,
 	modLevel
 } from '../src/audio/patch';
+import { defaultDrums } from '../src/audio/patch';
 import { bandDb, defaultFx, delaySeconds, migrateFx, pedalShape, reverbImpulse, satShape, START_ORDER } from '../src/audio/fx';
 import { fileNameFor } from '../src/ui/synth/library';
 import { parseTags, readPresetFile, writePresetFile } from '../src/ui/synth/presetFile';
@@ -250,6 +251,16 @@ describe('effects', () => {
 		expect(Array.from(reverbImpulse({ decay: 1, damping: 0.5, width: 1 }, rate)[0].slice(0, 50))).toEqual(
 			Array.from(reverbImpulse({ decay: 1, damping: 0.5, width: 1 }, rate)[0].slice(0, 50))
 		);
+	});
+	it('drum pads: 64, filled in around the ones a song saved (empty ones are saved as null)', () => {
+		expect(defaultDrums().pads).toHaveLength(64);
+		const p = migrate({ drums: { level: 0.5, pads: [null, { src: 'lib:snare.wav', name: 'snare', gain: -3, filter: { on: true } }] } });
+		expect(p.drums.level).toBe(0.5);
+		expect(p.drums.pads).toHaveLength(64);
+		expect(p.drums.pads[0]).toEqual(defaultDrums().pads[0]);
+		expect(p.drums.pads[1]).toMatchObject({ src: 'lib:snare.wav', gain: -3, end: 1, filter: { on: true, type: 'lowpass' } });
+		expect(p.drums.pads[1].filter.env).toEqual(defaultDrums().pads[1].filter.env);
+		expect(migrate({}).drums).toEqual(defaultDrums());
 	});
 	it('curves are silent at rest and stay within bounds', () => {
 		const sat = [

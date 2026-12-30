@@ -171,3 +171,12 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Chorus: Rate, Depth, Delay, Feedback, Width, Mix, Volume knobs — new effect — effects chain
 - Delay: Sync and Ping-pong checkboxes; note 1/1–1/32 and Straight / Dotted / Triplet buttons (synced); Time knob (not synced); Feedback, Low cut, High cut, Mix, Volume knobs — new effect — effects chain
 - Reverb: Decay, Pre-delay, Damping, Width, Low cut, High cut, Mix, Volume knobs — new effect — effects chain
+- Instrument: Pitched | Drums — Synth Engine page header — makes the instrument a drum part (Drum Sampler, drum staff) or pitched again; undoable — drums
+- Bank A–D buttons — Drum Sampler, left column — show that bank's 16 pads — drums
+- Pad buttons (4 × 4) — Drum Sampler — click selects and plays the pad; drop a sample from the browser or audio files (several fill pads in turn) — drums
+- Load… / Clear — Drum Sampler, selected pad — load an audio file onto it / empty it — drums
+- Drag the Start and End lines on the pad's waveform; Gain, Tune, Start, End knobs — Drum Sampler — drums
+- Pad filter (switch, LP/HP/BP, Cutoff, Res, Env amt), filter and amp envelopes — Drum Sampler — drums
+- Assign this filter envelope to all pads / Assign this amp envelope to all pads — Drum Sampler — drums
+- Pad N button on each sample — sample browser on the Drum Sampler — loads the selected pad (in place of the slot buttons 1 2 3) — drums
+- Click on a drum staff — Notate — places the drum drawn at that height (the ghost names it) — drums

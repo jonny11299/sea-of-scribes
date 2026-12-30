@@ -1,11 +1,13 @@
 import { parseNoteName } from './pitch';
+import { DRUMS_TUNING } from './drums';
 
-export type InstrumentKind = 'guitar' | 'bass';
+/** Drums: a drum part (see drums.ts); its "strings" all start at MIDI 0, so a fret is a MIDI note. */
+export type InstrumentKind = 'guitar' | 'bass' | 'drums';
 
 export interface TuningDef {
 	id: string;
 	name: string;
-	group: 'Guitar' | '6-string bass' | 'Custom';
+	group: 'Guitar' | '6-string bass' | 'Drums' | 'Custom';
 	kind: InstrumentKind;
 	/** Six note names, low string to high string (sounding pitch). */
 	strings: string[];
@@ -24,8 +26,9 @@ export const PRESETS: TuningDef[] = [
 
 export const DEFAULT_TUNING = PRESETS[0];
 
+/** A preset tuning, or the drums' one (which isn't offered in the Tuning panel). */
 export function findPreset(id: string): TuningDef | undefined {
-	return PRESETS.find((p) => p.id === id);
+	return PRESETS.find((p) => p.id === id) ?? (id === DRUMS_TUNING.id ? DRUMS_TUNING : undefined);
 }
 
 /**

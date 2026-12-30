@@ -16,6 +16,7 @@ import { layoutTrack, type LayoutBeat, type TrackLayout } from '../layout';
 import { openStrings } from '../tunings';
 import { clickPattern } from '../click';
 import { parseSpell } from '../pitch';
+import { drumName, drumPlace, isDrumTuning, type DrumHead } from '../drums';
 
 const m = alphaTab.model;
 
@@ -79,6 +80,24 @@ const DURATION: Record<number, alphaTab.model.Duration> = {
 
 function settingsFor(): alphaTab.Settings {
 	return new alphaTab.Settings();
+}
+
+const S = m.MusicFontSymbol;
+/** Note heads per drum head kind: [quarter and shorter, half, whole]. */
+const HEADS: Record<DrumHead, [number, number, number]> = {
+	normal: [S.NoteheadBlack, S.NoteheadHalf, S.NoteheadWhole],
+	x: [S.NoteheadXBlack, S.NoteheadXHalf, S.NoteheadXWhole],
+	'circle-x': [S.NoteheadCircleX, S.NoteheadCircleXHalf, S.NoteheadCircleXWhole],
+	crash: [S.NoteheadXOrnate, S.NoteheadXOrnate, S.NoteheadXOrnate],
+	diamond: [S.NoteheadDiamondBlack, S.NoteheadDiamondWhite, S.NoteheadDiamondWhite],
+	triangle: [S.NoteheadTriangleUpBlack, S.NoteheadTriangleUpBlack, S.NoteheadTriangleUpBlack]
+};
+
+/** How alphaTab writes and plays a drum note (MIDI number): its staff place, note head and sound. */
+function drumArticulation(midi: number): alphaTab.model.InstrumentArticulation {
+	const place = drumPlace(midi);
+	const [black, half, whole] = HEADS[place.head];
+	return new m.InstrumentArticulation(drumName(midi), place.line, midi, black, half, whole, -1, 1, midi);
 }
 
 /** MIDI channels in pairs (primary, secondary) per track, skipping channel 10 (index 9), which GM keeps for drums. */
@@ -149,16 +168,19 @@ function addPart(
 	const tuning = trackTuning(score, track);
 	const open = openStrings(tuning);
 	const strings = open.length - 1;
+	// A drum part is a percussion staff: notes by MIDI number, General MIDI channel 10, no tab.
+	const drums = isDrumTuning(tuning);
 	const t = new m.Track();
 	t.name = track.name;
 	t.shortName = track.name.slice(0, 3);
 	t.playbackInfo.program = opts.program ?? (tuning.kind === 'bass' ? 33 : 29);
-	[t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel] = channelPair(index);
+	[t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel] = drums ? [9, 9] : channelPair(index);
 	// Pan for General MIDI playback (0–16, 8 = centre); the level is set live by the player.
 	t.playbackInfo.balance = Math.round(8 + (track.pan ?? 0) * 8);
 	const staff = new m.Staff();
-	staff.showStandardNotation = opts.view !== 'tab';
-	staff.showTablature = opts.view !== 'notate';
+	staff.showStandardNotation = drums || opts.view !== 'tab';
+	staff.showTablature = !drums && opts.view !== 'notate';
+	staff.isPercussion = drums;
 	const tunings: number[] = [];
 	for (let str = 1; str <= strings; str++) tunings.push(open[str]); // alphaTab: highest string first
 	staff.stringTuning = new m.Tuning(tuning.name, tunings, false);
@@ -170,9 +192,9 @@ function addPart(
 	let prevEvent: NoteEvent | null = null;
 	layout.measures.forEach((ml) => {
 		const bar = new m.Bar();
-		bar.clef = isBass ? m.Clef.F4 : m.Clef.G2;
-		bar.clefOttava = m.Ottavia._8vb;
-		bar.keySignature = ml.resolved.key as alphaTab.model.KeySignature;
+		bar.clef = drums ? m.Clef.Neutral : isBass ? m.Clef.F4 : m.Clef.G2;
+		bar.clefOttava = drums ? m.Ottavia.Regular : m.Ottavia._8vb;
+		bar.keySignature = (drums ? 0 : ml.resolved.key) as alphaTab.model.KeySignature;
 		bar.keySignatureType = m.KeySignatureType.Major;
 		staff.addBar(bar);
 		const voice = new m.Voice();
@@ -218,6 +240,13 @@ function addPart(
 				if (startsEvent && ev.accent) b.dynamics = m.DynamicValue.FF;
 				for (const p of ev.pitches) {
 					const n = new m.Note();
+					if (drums) {
+						n.percussionArticulation = t.getOrRegisterPercussionArticulation(drumArticulation(open[p.str] + p.fret));
+						if (startsEvent && ev.accent) n.accentuated = m.AccentuationType.Normal;
+						if (lb.tieFromPrev) n.isTieDestination = true;
+						b.addNote(n);
+						continue;
+					}
 					n.string = strings + 1 - p.str;
 					n.fret = p.fret;
 					if (opts.outOfRange && outOfRange(p.fret, opts.outOfRange.maxFret)) {

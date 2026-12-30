@@ -10,13 +10,21 @@
 	import { inElectron } from '../platform';
 	import { isMac } from '../state.svelte';
 
+	/**
+	 * On the Drum Sampler: each sample has one button, onto the selected pad, and the Multi-Sample folder is left
+	 * out (an instrument is many notes, a pad is one sound).
+	 */
+	let { pad }: { pad?: { number: number; load: (id: string) => void } } = $props();
+
 	type Folder = 'user' | 'default' | 'instruments' | 'recent';
-	const FOLDERS: { id: Folder; label: string }[] = [
-		{ id: 'user', label: 'User' },
-		{ id: 'default', label: 'Default' },
-		{ id: 'instruments', label: 'Multi-Sample' },
-		{ id: 'recent', label: 'Recent' }
-	];
+	const FOLDERS = $derived(
+		([
+			{ id: 'user', label: 'User' },
+			{ id: 'default', label: 'Default' },
+			{ id: 'instruments', label: 'Multi-Sample' },
+			{ id: 'recent', label: 'Recent' }
+		] as { id: Folder; label: string }[]).filter((f) => !pad || f.id !== 'instruments')
+	);
 	let folder = $state<Folder>('default');
 	let over = $state(false);
 	let error = $state('');
@@ -26,7 +34,7 @@
 			user: library.samples,
 			default: defaultSamples,
 			instruments: instrumentSamples,
-			recent: library.recentSamples
+			recent: pad ? library.recentSamples.filter((s) => !s.id.startsWith('inst:')) : library.recentSamples
 		}[folder]
 	);
 	const EMPTY = {
@@ -92,10 +100,13 @@
 		{#each shown as s (s.id)}
 			<li
 				draggable="true"
-				title="Drag onto a slot, or press its number"
+				title={pad ? 'Drag onto a pad, or press the button to load the selected pad' : 'Drag onto a slot, or press its number'}
 				ondragstart={(e) => e.dataTransfer?.setData(SAMPLE_DRAG, s.id)}
 			>
 				<span class="name">{s.name}</span>
+				{#if pad}
+					<button class="to" aria-label="Load {s.name} onto pad {pad.number}" title="Load onto pad {pad.number}" onclick={() => pad.load(s.id)}>Pad {pad.number}</button>
+				{:else}
 				{#each slots as slot, i (i)}
 					<button
 						class="to"
@@ -107,6 +118,7 @@
 						{i + 1}
 					</button>
 				{/each}
+				{/if}
 			</li>
 		{:else}
 			<li class="mute">{EMPTY[folder]}</li>

@@ -20,10 +20,13 @@ import {
 	type Patch,
 	type SynthId,
 	type EnvKind,
-	type Env
+	type Env,
+	DRUM_PAD_COUNT,
+	emptyPad
 } from '../../audio/patch';
 import { app, editor } from '../state.svelte';
-import { partGain } from '../../engine/model';
+import { partGain, trackTuning } from '../../engine/model';
+import { isDrumTuning } from '../../engine/drums';
 import type { SongSound } from '../platform';
 import { addSample, fileNameFor, readFile, writePreset } from './library';
 import { library, sampleName, type PresetEntry } from './library.svelte';
@@ -39,19 +42,32 @@ const newSlots = () =>
 	}));
 type SlotInfo = ReturnType<typeof newSlots>[number];
 
+const newPads = () =>
+	Array.from({ length: DRUM_PAD_COUNT }, () => ({
+		peaks: [] as { min: number; max: number }[],
+		seconds: 0,
+		loading: false,
+		error: ''
+	}));
+type PadInfo = ReturnType<typeof newPads>[number];
+
 export const synth = $state({
 	patch: defaultPatch(),
 	/** Per slot: a waveform picture, loading state and errors. */
-	slots: newSlots()
+	slots: newSlots(),
+	/** The same per Drum Sampler pad. */
+	pads: newPads()
 });
 
 /** One instrument's sound. `patch` and `slots` are the live (reactive) objects `synth` shows while it is current. */
 interface PartSound {
 	patch: Patch;
 	slots: SlotInfo[];
+	pads: PadInfo[];
 	engine: Engine;
 	/** Counts loads per slot, so a slow one that has been overtaken is dropped. */
 	loads: number[];
+	padLoads: number[];
 }
 
 /**
@@ -64,7 +80,7 @@ let currentId = '';
 /** The engine of the instrument being edited (a live binding: it changes when the instrument does). */
 export let engine = new Engine($state.snapshot(synth.patch) as Patch);
 
-const first: PartSound = { patch: synth.patch, slots: synth.slots, engine, loads: [0, 0, 0] };
+const first: PartSound = { patch: synth.patch, slots: synth.slots, pads: synth.pads, engine, loads: [0, 0, 0], padLoads: Array(DRUM_PAD_COUNT).fill(0) };
 const cur = (): PartSound => sounds.get(currentId) ?? first;
 
 /** The sound for a track, made with the default patch the first time. */
@@ -78,7 +94,7 @@ function soundFor(trackId: string): PartSound {
 	}
 	if (!ps) {
 		const patch = defaultPatch();
-		ps = { patch, slots: newSlots(), engine: new Engine(structuredClone(patch)), loads: [0, 0, 0] };
+		ps = { patch, slots: newSlots(), pads: newPads(), engine: new Engine(structuredClone(patch)), loads: [0, 0, 0], padLoads: Array(DRUM_PAD_COUNT).fill(0) };
 		ps.engine.setTempo(tempo);
 		sounds.set(trackId, ps);
 		apply(ps);
@@ -113,10 +129,14 @@ export function setTempo(bpm: number) {
 	for (const s of new Set([first, ...sounds.values()])) s.engine.setTempo(bpm);
 }
 
-/** The mixer's levels and pans, onto every part's engine. */
+/** The mixer's levels and pans onto every part's engine, and whether it is a drum part (the Drum Sampler plays it). */
 export function applyMix() {
 	const score = editor().score;
-	for (const t of score.tracks) soundFor(t.id).engine.setMix(partGain(score, t), t.pan ?? 0);
+	for (const t of score.tracks) {
+		const e = soundFor(t.id).engine;
+		e.setMix(partGain(score, t), t.pan ?? 0);
+		e.setDrums(isDrumTuning(trackTuning(score, t)));
+	}
 }
 
 /** Shows another instrument's sound on the Synth Engine page (the part being edited). */
@@ -126,9 +146,11 @@ export function selectSound(trackId: string) {
 	currentId = trackId;
 	synth.patch = ps.patch;
 	synth.slots = ps.slots;
+	synth.pads = ps.pads;
 	// The state now holds them as reactive proxies: keep those, so edits on the page reach this instrument.
 	ps.patch = synth.patch;
 	ps.slots = synth.slots;
+	ps.pads = synth.pads;
 	engine = ps.engine;
 	onEngineChange?.();
 }
@@ -188,6 +210,9 @@ export function applyPreset(preset: PresetEntry) {
 	next.sampler.slots.forEach((s, i) => {
 		if (s.src !== old.sampler.slots[i].src) void refreshSlot(i);
 	});
+	next.drums.pads.forEach((pad, i) => {
+		if (pad.src !== old.drums.pads[i]?.src) void refreshPad(i);
+	});
 	library.used('presets', preset.id);
 }
 
@@ -209,11 +234,21 @@ export async function savePreset(name: string, tags: string[]) {
 		const live = synth.patch.sampler.slots[i];
 		if (live.src === from) live.src = slot.src; // the same audio, so nothing to reload
 	}
+	for (const [i, pad] of patch.drums.pads.entries()) {
+		if (!pad.src?.startsWith('user:')) continue;
+		const f = await userFile(pad.src);
+		if (!f) continue;
+		const from = pad.src;
+		pad.src = LIB_PREFIX + (await addSample(f.fileName, new Uint8Array(f.bytes)));
+		const live = synth.patch.drums.pads[i];
+		if (live.src === from) live.src = pad.src;
+	}
 	// The name as the folder already spells it, where upper and lower case are the same file.
 	const file = presetFileFor(name);
 	const same = library.presets.find((p) => p.id.toLowerCase() === `user:${file}`.toLowerCase());
 	const id = same?.id ?? `user:${file}`;
 	Object.assign(patch, { preset: name, presetId: id, edited: false });
+	compactDrums(patch);
 	await writePreset(id.slice('user:'.length), writePresetFile({ name, tags, patch }));
 	Object.assign(synth.patch, { preset: name, presetId: id, edited: false });
 	changed(false);
@@ -391,6 +426,14 @@ export async function songSound(): Promise<SongSound> {
 			files.push({ name, bytes: new Uint8Array(f.bytes) });
 			slot.src = SOUND_PREFIX + name;
 		}
+		for (const [i, pad] of patch.drums.pads.entries()) {
+			const f = await slotFile(pad.src);
+			if (!f) continue;
+			const name = `${soundFilePrefix(p)}pad${i + 1}-${f.fileName.replace(/[^\w.-]+/g, '_')}`;
+			files.push({ name, bytes: new Uint8Array(f.bytes) });
+			pad.src = SOUND_PREFIX + name;
+		}
+		compactDrums(patch);
 		patches.push(patch);
 	}
 	const json = patches.length === 1 ? patches[0] : { parts: patches };
@@ -438,15 +481,30 @@ export async function loadSongSound(json?: string, files: SongSound['files'] = [
 				slot.src = null;
 			}
 		}
+		for (const [i, pad] of patch.drums.pads.entries()) {
+			if (pad.src?.startsWith('user:')) pad.src = null;
+			if (!pad.src?.startsWith(SOUND_PREFIX)) continue;
+			const name = pad.src.slice(SOUND_PREFIX.length);
+			const f = files.find((x) => x.name === name);
+			if (f) pad.src = await storeUserFile(`${track.id}-pad${i}`, pad.name, name.replace(/^(p\d+-)?pad\d+-/, ''), exact(f.bytes));
+			else {
+				missing.push(name);
+				pad.src = null;
+			}
+		}
 		// The first instrument reuses the engine the page started with.
 		const engineFor = p === 0 ? first.engine : new Engine(structuredClone(patch));
-		const ps: PartSound = { patch, slots: newSlots(), engine: engineFor, loads: [0, 0, 0] };
+		const ps: PartSound = { patch, slots: newSlots(), pads: newPads(), engine: engineFor, loads: [0, 0, 0], padLoads: Array(DRUM_PAD_COUNT).fill(0) };
 		sounds.set(track.id, ps);
 	}
+	// The page may have asked for this part's sound while the files above were read, and got a stand-in: show the
+	// one just loaded.
+	currentId = '';
 	selectSound(editor().track.id);
 	for (const ps of sounds.values()) {
 		apply(ps);
 		loaded.push(...ps.patch.sampler.slots.map((_, i) => refreshSlot(i, ps)));
+		loaded.push(...ps.patch.drums.pads.map((_, i) => refreshPad(i, ps)));
 	}
 	await Promise.all(loaded);
 	return missing;
@@ -458,5 +516,131 @@ export function initSynth() {
 	soundFor(editor().track.id);
 	apply(first);
 	first.patch.sampler.slots.forEach((_, i) => void refreshSlot(i, first));
+	first.patch.drums.pads.forEach((_, i) => void refreshPad(i, first));
 	void library.refresh();
+}
+
+// ---- the Drum Sampler's pads ----
+
+/** Decoded pad samples by source, shared by every pad and part that uses one. */
+const padAudio = new Map<string, Promise<{ buffer: AudioBuffer; peaks: { min: number; max: number }[]; seconds: number } | null>>();
+
+function padSample(src: string) {
+	let p = padAudio.get(src);
+	if (!p) {
+		p = readSource(src).then((s) => {
+			if (!s) return null;
+			const buffer = new AudioBuffer({ numberOfChannels: s.channels.length, length: s.channels[0].length, sampleRate: s.sampleRate });
+			s.channels.forEach((ch, i) => buffer.copyToChannel(ch as Float32Array<ArrayBuffer>, i));
+			return { buffer, peaks: peaks(s.channels, 120), seconds: s.channels[0].length / s.sampleRate };
+		});
+		padAudio.set(src, p);
+		p.catch(() => padAudio.delete(src));
+	}
+	return p;
+}
+
+/** Frees the pad samples no pad of any part uses any more. */
+function dropUnusedPads() {
+	const used = new Set([...sounds.values(), first].flatMap((s) => s.patch.drums.pads.map((p) => p.src)));
+	for (const src of padAudio.keys()) if (!used.has(src)) padAudio.delete(src);
+}
+
+/** (Re)loads a pad's sample from its source. */
+export async function refreshPad(i: number, ps: PartSound = cur()) {
+	const { src } = ps.patch.drums.pads[i];
+	const info = ps.pads[i];
+	const load = ++ps.padLoads[i];
+	info.error = '';
+	dropUnusedPads();
+	if (!src) {
+		ps.engine.setPad(i, null);
+		Object.assign(info, { peaks: [], seconds: 0, loading: false });
+		return;
+	}
+	info.loading = true;
+	try {
+		const s = await padSample(src);
+		if (load !== ps.padLoads[i]) return;
+		ps.engine.setPad(i, s?.buffer ?? null);
+		Object.assign(info, { peaks: s?.peaks ?? [], seconds: s?.seconds ?? 0 });
+		if (!s) info.error = 'Sample missing — load it again';
+	} catch (e) {
+		if (load !== ps.padLoads[i]) return;
+		ps.engine.setPad(i, null);
+		info.error = e instanceof Error ? e.message : String(e);
+	} finally {
+		if (load === ps.padLoads[i]) info.loading = false;
+	}
+}
+
+function fillPad(i: number, src: string, name: string) {
+	const pad = synth.patch.drums.pads[i];
+	void forget(pad.src !== src && !synth.patch.drums.pads.some((p, j) => j !== i && p.src === pad.src) ? pad.src : null);
+	Object.assign(pad, { src, name, start: 0, end: 1 });
+	changed();
+	if (!src.startsWith('user:')) library.used('samples', src);
+}
+
+/** Puts a sample from the library on a pad, by its id. */
+export async function loadLibraryPad(i: number, id: string) {
+	if (instrumentFor(id) || id.startsWith('inst:')) {
+		cur().pads[i].error = "A multi-sample instrument can't go on a pad: a pad plays one sound";
+		return;
+	}
+	fillPad(i, id, BUILTIN[id]?.name ?? sampleName(id.slice(LIB_PREFIX.length)));
+	await refreshPad(i);
+}
+
+/** Puts a file from outside on a pad: it is copied into the user's samples (or kept with the song if it can't be). */
+export async function loadPadFile(i: number, file: File) {
+	const info = cur().pads[i];
+	info.loading = true;
+	info.error = '';
+	try {
+		const bytes = await file.arrayBuffer();
+		await decode(bytes.slice(0)); // only what can be played
+		let src: string;
+		try {
+			src = LIB_PREFIX + (await addSample(file.name, new Uint8Array(bytes)));
+		} catch {
+			src = await storeUserFile(`${currentId}-pad${i}`, sampleName(file.name), file.name, bytes);
+		}
+		fillPad(i, src, sampleName(file.name));
+		await refreshPad(i);
+		await library.refresh();
+	} catch (e) {
+		info.error = `Can't read ${file.name}: ${e instanceof Error ? e.message : e}`;
+		info.loading = false;
+	}
+}
+
+export async function clearPad(i: number) {
+	const pad = synth.patch.drums.pads[i];
+	if (!synth.patch.drums.pads.some((p, j) => j !== i && p.src === pad.src)) await forget(pad.src);
+	Object.assign(pad, emptyPad());
+	changed();
+	await refreshPad(i);
+}
+
+/** Copies one pad's filter envelope or amp envelope to every pad. */
+export function envToAllPads(from: number, kind: 'filter' | 'amp') {
+	const pads = synth.patch.drums.pads;
+	const e = kind === 'amp' ? pads[from].amp : pads[from].filter.env;
+	for (const pad of pads) {
+		if (kind === 'amp') pad.amp = { ...e };
+		else pad.filter.env = { ...e };
+	}
+	changed();
+}
+
+/** Plays a pad now (a click on it), if this is a drum part. */
+export function auditionPad(i: number) {
+	if (engine.isDrums) engine.preview([36 + i], 100, 50);
+}
+
+/** A saved sound keeps only the pads that differ from an empty one (most sounds have none). */
+function compactDrums(patch: Patch) {
+	const blank = JSON.stringify(emptyPad());
+	(patch.drums as { pads: unknown[] }).pads = patch.drums.pads.map((p) => (JSON.stringify(p) === blank ? null : p));
 }

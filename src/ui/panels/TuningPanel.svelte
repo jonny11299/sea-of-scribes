@@ -47,7 +47,11 @@
 
 <section class="panel">
 	<h2>Tuning</h2>
-	<p class="mute">Changing the tuning keeps the notes; the tab follows. Notes it can't reach are red on Tab.</p>
+	{#if currentId === 'drums'}
+		<p class="mute">A drum part has no tuning: each note is a drum (a Drum Sampler pad). Picking a tuning below makes it a guitar again, keeping the notes' pitches.</p>
+	{:else}
+		<p class="mute">Changing the tuning keeps the notes; the tab follows. Notes it can't reach are red on Tab.</p>
+	{/if}
 
 	{#each groups as g (g.name)}
 		{#if g.items.length || g.name === 'Custom'}

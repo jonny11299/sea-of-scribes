@@ -558,6 +558,36 @@ A song can have up to six instruments (parts). Each has its own notes, tuning, n
 - **Mixer:** a side tab beside Recording and Tuning, with each instrument's level (−∞ … +6 dB), pan, mute and solo. Part of the song, not of an instrument's sound.
 - **Saved** in score.xml (one `<track>` per instrument, with `name`, `tuning`, `color` and the mixer's `volume`, `pan`, `mute`, `solo`) and synth.json (one patch per instrument).
 
+### Drums
+
+Built 2026-12-29 (IDEAS 7). An instrument is **Pitched** (notation and tab, the waveform synth and the sampler) or
+**Drums**, chosen on the Synth Engine page (Instrument: Pitched | Drums). The switch is a score edit: undo reverses it.
+
+- **A drum part** keeps its notes' pitches; each note is a drum by MIDI number (internally a tuning whose six
+  "strings" start at MIDI 0, so up to six drums sound at once and every pitch command works). A part still named
+  Guitar (or Instrument N) is renamed Drums, and back.
+- **Notation:** a percussion staff (neutral clef, no key), each drum on its usual line with its usual head: kick in
+  the bottom space, snare, toms stepping down, hi-hats (x, open hat circled) and cymbals above. Other notes are placed
+  by pitch. Clicking on the staff places the drum drawn at that height. Letters start at the kick and snare (C is the
+  kick, MIDI 36; D the snare). Tab shows the drum staff with "Drums have no tab". The Tuning panel says a drum part
+  has no tuning (a tuning card makes it a guitar again).
+- **Sound:** General MIDI plays it on channel 10 (the sound font's drum kit). Guitar Pro export writes a drum kit
+  track; MIDI export uses channel 10.
+- **The Drum Sampler** replaces the waveform synth and the sampler on the Synth Engine page for a drum part (the
+  Preset card, the effects and the sound's level stay):
+  - **64 pads**, MIDI 36 (C2) to 99 (D#7), a half step each, in four banks (A–D) of 16. The bank column on the left
+    shows a bank in the instrument's colour; the 4 × 4 pads are laid out as on an MPC, pad 1 bottom left. Each pad
+    shows its number, note, and its sample's name (or, empty, the General MIDI drum on that note). Every pad plays
+    from the score whichever bank is showing.
+  - **Samples:** drag one from the sample browser or drop audio files on a pad (several files fill pads from there
+    up), or Load… / Clear. The browser's button loads the selected pad; its Multi-Sample folder is left out.
+  - **The selected pad:** its waveform with Start and End lines (drag them), Gain, Tune, Start and End knobs; the
+    filter (switch, type, cutoff, res, env amount) stacked over its envelope; the amp envelope. **Assign this filter
+    envelope to all pads** and **Assign this amp envelope to all pads**.
+  - **One-shot:** a hit plays from Start to End whatever the note's length, the release fading it out by End. A pad
+    hit again cuts its last hit; 32 hits at most at once. Clicking a pad selects and plays it.
+  - Saved in synth.json (`drums`: level and pads; empty pads as null) with dropped samples in sounds/ (`pad5-…`).
+
 ### Sample start
 
 Each sampler slot has a Start knob, from the sample's beginning (the default) to its end. The slot's waveform shows it as a line.

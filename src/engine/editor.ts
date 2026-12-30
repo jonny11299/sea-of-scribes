@@ -20,7 +20,8 @@ import { applyTuplet, parseTupletEntry } from './tuplets';
 import { locate, leaves, leavesOf, siblingRange, type Leaf, type Location } from './tree';
 import { type Item, item, flatten, growInto, pack } from './reflow';
 import { fingerChord, runFinger, pitchOf, refingerPitch, MAX_FRET, transposePitches, retargetPitches, outOfRange } from './fingering';
-import { openStrings, type TuningDef } from './tunings';
+import { openStrings, DEFAULT_TUNING, type TuningDef } from './tunings';
+import { DRUMS_TUNING, isDrumTuning, padFor } from './drums';
 import { readScore, writeScore } from './scoreXml';
 import type { RenderResult } from './quantize';
 import { walk } from './model';
@@ -371,6 +372,12 @@ export class Editor {
 	 * their frets in red (negative below the open string).
 	 */
 	private flagRange(notes: { pitches: Pitch[] }[]) {
+		if (isDrumTuning(this.tuning)) {
+			// A drum note's fret is its MIDI number: it is "out of range" only off the Drum Sampler's pads.
+			const off = notes.filter((e) => e.pitches.some((p) => padFor(p.fret) === null)).length;
+			if (off) this.message = `${off === 1 ? 'A note is' : `${off} notes are`} off the Drum Sampler's pads (C2 to D#7), so the Synth Engine won't play ${off === 1 ? 'it' : 'them'}`;
+			return;
+		}
 		const n = notes.filter((e) => e.pitches.some((p) => outOfRange(p.fret, this.settings.maxFret))).length;
 		if (n)
 			this.message =
@@ -678,8 +685,9 @@ export class Editor {
 		this.edit(() => {
 			const prev = this.previousNote();
 			const t = this.tuning;
-			const prevMidi = prev ? pitchOf(t, prev.pitches[0]) : t.kind === 'bass' ? 40 : 57;
-			const key = this.resolved()[this.cursor.measure]?.key ?? 0;
+			// Drums start by the kick and snare (C is the kick, D the snare) and have no key.
+			const prevMidi = prev ? pitchOf(t, prev.pitches[0]) : startMidi(t.kind);
+			const key = t.kind === 'drums' ? 0 : (this.resolved()[this.cursor.measure]?.key ?? 0);
 			const midi = letterToMidi(letter, key, prevMidi);
 			f = this.fingerAt(midi, this.cursor.id);
 			if (!f) throw new Error(`No string for ${letter}`);
@@ -827,9 +835,10 @@ export class Editor {
 		this.toggleChordPitch(m);
 	}
 
+	/** A new note's pitch with nothing before it. */
 	private defaultPitch(): Pitch {
 		const t = this.tuning;
-		const f = fingerChord([t.kind === 'bass' ? 40 : 57], t)!;
+		const f = fingerChord([t.kind === 'drums' ? 36 : startMidi(t.kind)], t)!;
 		return f[0];
 	}
 
@@ -1545,20 +1554,34 @@ export class Editor {
 		});
 	}
 
+	/** Makes the instrument a drum part (see drums.ts), or a guitar in standard tuning. The notes keep their pitches. */
+	setInstrumentType(type: 'drums' | 'pitched') {
+		if ((type === 'drums') === isDrumTuning(this.tuning)) return;
+		this.edit(() => {
+			this.applyTuning(type === 'drums' ? DRUMS_TUNING : DEFAULT_TUNING);
+			// A part still called what new parts are called takes the new kind's name (one undo reverses both).
+			const t = this.track;
+			if (type === 'drums' && /^(Guitar|Instrument \d+)$/.test(t.name)) t.name = 'Drums';
+			else if (type === 'pitched' && t.name === 'Drums') t.name = 'Guitar';
+		});
+	}
+
 	/** A new tuning for the instrument. The notes keep their pitches; the tab is re-fingered to match. */
 	setTuning(def: TuningDef) {
-		this.edit(() => {
-			const from = this.tuning;
-			const events = this.track.measures.flatMap((m) => m.events);
-			retargetPitches(events, from, def, 0, this.settings.maxFret);
-			const i = this.score.tunings.findIndex((t) => t.id === def.id);
-			if (i >= 0) this.score.tunings[i] = structuredClone(def);
-			else this.score.tunings.push(structuredClone(def));
-			this.track.tuning = def.id;
-			// Drop tunings no track uses any more.
-			this.score.tunings = this.score.tunings.filter((t) => this.score.tracks.some((tr) => tr.tuning === t.id));
-			this.flagRange([...walk(events)].filter((e): e is NoteEvent => e.kind === 'note'));
-		});
+		this.edit(() => this.applyTuning(def));
+	}
+
+	private applyTuning(def: TuningDef) {
+		const from = this.tuning;
+		const events = this.track.measures.flatMap((m) => m.events);
+		retargetPitches(events, from, def, 0, this.settings.maxFret);
+		const i = this.score.tunings.findIndex((t) => t.id === def.id);
+		if (i >= 0) this.score.tunings[i] = structuredClone(def);
+		else this.score.tunings.push(structuredClone(def));
+		this.track.tuning = def.id;
+		// Drop tunings no track uses any more.
+		this.score.tunings = this.score.tunings.filter((t) => this.score.tracks.some((tr) => tr.tuning === t.id));
+		this.flagRange([...walk(events)].filter((e): e is NoteEvent => e.kind === 'note'));
 	}
 
 	// ───────────── recording ─────────────
@@ -1622,4 +1645,9 @@ export class Editor {
 			this.cursor = first ? { measure: start, id: first.event.id } : { measure: start, id: null };
 		});
 	}
+}
+
+/** Where letter entry starts with no note before it: the A below middle C (guitar), E2 (bass), the snare (drums). */
+function startMidi(kind: TuningDef['kind']): number {
+	return kind === 'bass' ? 40 : kind === 'drums' ? 38 : 57;
 }

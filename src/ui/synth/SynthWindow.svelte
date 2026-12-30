@@ -12,6 +12,9 @@
 	import PresetCard from './PresetCard.svelte';
 	import InstrumentTabs from '../InstrumentTabs.svelte';
 	import SampleBrowser from './SampleBrowser.svelte';
+	import DrumSampler from './DrumSampler.svelte';
+	import { app, editor } from '../state.svelte';
+	import { isDrumTuning } from '../../engine/drums';
 	import { library } from './library.svelte';
 	import { onMount } from 'svelte';
 	import { synth, changed, setEnv, setModEnv, linkEnv } from './synth.svelte';
@@ -34,6 +37,14 @@
 	} from '../../audio/patch';
 
 	const p = $derived(synth.patch);
+	/** A drum part: the Drum Sampler takes the place of the waveform synth and the sampler. */
+	const drums = $derived.by(() => {
+		void app.rev;
+		return isDrumTuning(editor().tuning);
+	});
+	function setType(type: 'drums' | 'pitched') {
+		editor().setInstrumentType(type);
+	}
 
 	onMount(() => void library.refresh());
 
@@ -358,6 +369,11 @@
 
 	<header class="top">
 		<h1>Synth Engine</h1>
+		<div class="type" role="group" aria-label="Instrument type">
+			<span class="mute">Instrument</span>
+			<button aria-pressed={!drums} title="Notes by pitch: notation and tab, played by the waveform synth and the sampler" onclick={() => setType('pitched')}>Pitched</button>
+			<button aria-pressed={drums} title="A drum part: a drum staff, played by the Drum Sampler's 64 pads (undo brings the notes back as they were)" onclick={() => setType('drums')}>Drums</button>
+		</div>
 		<div class="engine" role="group" aria-label="What plays the score">
 			<span class="mute">Score plays through</span>
 			<button
@@ -394,6 +410,9 @@
 
 	<Keyboard />
 
+	{#if drums}
+		<DrumSampler />
+	{:else}
 	<section class="panel" class:off={!p.wave.on} aria-label="Waveform synth">
 		{@render power('wave', 'Waveform Synth')}
 		<Routing id="wave" />
@@ -460,6 +479,7 @@
 			{@render envelopes('sampler')}
 		</div>
 	</section>
+	{/if}
 
 	<Effects />
 </div>
@@ -487,6 +507,12 @@
 	}
 	.engine {
 		margin-left: auto;
+	}
+	.type {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-3xs);
 	}
 	.panel {
 		display: grid;

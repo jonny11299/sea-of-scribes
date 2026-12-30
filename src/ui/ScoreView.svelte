@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isDrumTuning, drumName } from '../engine/drums';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import * as alphaTab from '@coderline/alphatab';
 	import { app, editor, say, preview } from './state.svelte';
@@ -14,6 +15,10 @@
 	import { partPlaysSynth } from './synth/synth.svelte';
 
 	let { view, active }: { view: 'notate' | 'tab'; active: boolean } = $props();
+	const drumPart = $derived.by(() => {
+		void app.rev;
+		return isDrumTuning(editor().tuning);
+	});
 
 	let scroller: HTMLDivElement;
 	let host: HTMLDivElement;
@@ -485,7 +490,7 @@
 		for (let k = -2; k >= n; k -= 2) ledgers.push(t.staff.y + k * step);
 		for (let k = 10; k <= n; k += 2) ledgers.push(t.staff.y + k * step);
 		const key = ed.resolved()[hit.measure]?.key ?? 0;
-		ghost = { x: t.x, y: t.staff.y + n * step, space: step * 2, ledgers, label: midiToName(pitchAt(t.staffY, tuning.kind, key), key) };
+		ghost = { x: t.x, y: t.staff.y + n * step, space: step * 2, ledgers, label: tuning.kind === 'drums' ? drumName(pitchAt(t.staffY, 'drums', 0)) : midiToName(pitchAt(t.staffY, tuning.kind, key), key) };
 	}
 
 	function openMeterFor(index: number) {
@@ -508,6 +513,9 @@
 
 <div class="scroller" bind:this={scroller} inert={!active}>
 	<div class="sheet scroll-paper">
+	{#if view === 'tab' && drumPart}
+		<p class="drum-note mute">Drums have no tab: this is their drum staff.</p>
+	{/if}
 	<div class="page">
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
@@ -860,5 +868,8 @@
 	:global(.at-highlight *) {
 		fill: var(--primary);
 		stroke: var(--primary);
+	}
+	.drum-note {
+		margin: var(--space-2xs) var(--space-s) 0;
 	}
 </style>

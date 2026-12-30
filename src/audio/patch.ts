@@ -105,6 +105,32 @@ export interface Sampler extends Voicing {
 	amp: Env;
 }
 
+/**
+ * One pad of the Drum Sampler: a sample played one-shot (from Start to End, whatever the note's length) through
+ * its own filter, filter envelope and amp envelope.
+ */
+export interface DrumPad {
+	/** As a sampler slot's: 'lib:…', 'builtin:…', 'user:…', or null when empty. */
+	src: string | null;
+	name: string;
+	/** dB. */
+	gain: number;
+	/** Semitones. */
+	tune: number;
+	/** Where in the sample it starts and ends, 0–1 of its length. */
+	start: number;
+	end: number;
+	filter: Filter;
+	/** Attack, decay and sustain from the hit; the release ends the sound at End. */
+	amp: Env;
+}
+
+/** The Drum Sampler: what plays a drum part (see engine/drums.ts). 64 pads, MIDI 36 up. */
+export interface Drums {
+	level: number;
+	pads: DrumPad[];
+}
+
 export interface Patch {
 	/** The preset last loaded; `edited` once anything changes. */
 	preset: string;
@@ -117,8 +143,10 @@ export interface Patch {
 	wave: WaveSynth;
 	sampler: Sampler;
 	link: Record<EnvKind, boolean>;
-	/** Effects on both synths together. */
+	/** Effects on both synths together (and on the Drum Sampler). */
 	fx: Fx;
+	/** Plays the notes instead of both synths when the instrument is a drum part. */
+	drums: Drums;
 }
 
 // ---- Ranges and knob scales ----
@@ -252,6 +280,18 @@ export function pianoSlot(): SampleSlot {
 
 /** Default amp envelope release, in every preset. */
 export const DEFAULT_RELEASE = 3;
+export const DRUM_PAD_COUNT = 64;
+export const PAD_GAIN_MIN = -36;
+export const PAD_GAIN_MAX = 12;
+
+/** An empty pad: no filter, the sample as it is, a short release at its end. */
+export function emptyPad(): DrumPad {
+	return { src: null, name: '', gain: 0, tune: 0, start: 0, end: 1, filter: filter(), amp: env(1, 5000, 1, 20) };
+}
+
+export function defaultDrums(): Drums {
+	return { level: 0.8, pads: Array.from({ length: DRUM_PAD_COUNT }, emptyPad) };
+}
 
 /** The key a sample plays at its own pitch (C3, Ableton's naming) before Tune. */
 export const SAMPLE_CENTER = 60;
@@ -299,7 +339,8 @@ function base(): Patch {
 			amp: env(5, 300, 0.8, DEFAULT_RELEASE)
 		},
 		link: { amp: true, filter: true },
-		fx: defaultFx()
+		fx: defaultFx(),
+		drums: defaultDrums()
 	};
 }
 
@@ -423,7 +464,19 @@ export function migrate(raw: unknown): Patch {
 			amp: { ...d.sampler.amp, ...r.sampler?.amp }
 		},
 		link: { ...d.link, ...r.link },
-		fx: migrateFx(r.fx)
+		fx: migrateFx(r.fx),
+		drums: {
+			level: r.drums?.level ?? d.drums.level,
+			pads: d.drums.pads.map((pad, i) => {
+				const saved = r.drums?.pads?.[i];
+				return {
+					...pad,
+					...saved,
+					filter: { ...pad.filter, ...saved?.filter, env: { ...pad.filter.env, ...saved?.filter?.env } },
+					amp: { ...pad.amp, ...saved?.amp }
+				};
+			})
+		}
 	};
 }
 

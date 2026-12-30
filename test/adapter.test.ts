@@ -184,3 +184,46 @@ describe('adapter: several parts', () => {
 		expect(ons).toBeGreaterThanOrEqual(2 * notes);
 	});
 });
+
+describe('drums', () => {
+	const KIT = `<score version="0.1">
+  <tuning id="standard" strings="E2 A2 D3 G3 B3 E4"/>
+  <track name="Guitar" tuning="standard">
+    <measure time="4/4" group="1+1+1+1" bpm="120"><note dur="1/1" str="6" fret="0"/></measure>
+  </track>
+  <track name="Drums" tuning="drums">
+    <measure>
+      <note dur="1/4" str="1" fret="36"/>
+      <chord dur="1/4"><note str="1" fret="38"/><note str="2" fret="42"/></chord>
+      <note dur="1/4" str="1" fret="70" accent="true"/>
+      <note dur="1/4" str="1" fret="99"/>
+    </measure>
+  </track>
+</score>`;
+	it('are a percussion staff on channel 10, each note its MIDI number, written where a drum kit goes', () => {
+		const r = toAlphaTab(readScore(KIT), { view: 'tab', part: 1 });
+		const t = r.score.tracks[1];
+		const staff = t.staves[0];
+		expect(staff.isPercussion).toBe(true);
+		expect([staff.showStandardNotation, staff.showTablature]).toEqual([true, false]);
+		expect(t.playbackInfo.primaryChannel).toBe(9);
+		expect(r.score.tracks[0].playbackInfo.primaryChannel).not.toBe(9);
+		const notes = staff.bars[0].voices[0].beats.flatMap((b) => b.notes);
+		expect(notes.map((n) => n.realValue)).toEqual([36, 38, 42, 70, 99]);
+		const lines = notes.map((n) => t.percussionArticulations[n.percussionArticulation].staffLine);
+		expect(lines[0]).toBeGreaterThan(lines[1]); // kick below snare
+		expect(lines[2]).toBeLessThan(lines[1]); // hi-hat above
+		expect(notes[3].accentuated).toBe(alphaTab.model.AccentuationType.Normal);
+		expect(staff.bars[0].clef).toBe(alphaTab.model.Clef.Neutral);
+	});
+	it('survive a Guitar Pro export and a MIDI export on channel 10', () => {
+		const { bytes } = exportGp(readScore(KIT), 'Kit');
+		const back = readGp(bytes);
+		const staff = back.tracks[1].staves[0];
+		expect(staff.isPercussion).toBe(true);
+		expect(staff.bars[0].voices[0].beats.flatMap((b) => b.notes).map((n) => n.realValue)).toEqual([36, 38, 42, 70, 99]);
+		const midi = exportMidi(readScore(KIT)).bytes;
+		// A note-on on channel 10 (0x99) for the kick, 36.
+		expect([...midi.keys()].some((i) => midi[i] === 0x99 && midi[i + 1] === 36)).toBe(true);
+	});
+});

@@ -12,11 +12,11 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [4. Papyrus look: one font, softer page, pigment colours](#4-papyrus-look-one-font-softer-page-pigment-colours) | 4a and 4c built; 4b set aside | Instrument colours that clash or vanish on one background |
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes set aside | Art covering music or controls; licences for the art |
 | [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | Later (the owner, 2026-12-29). The Record tab is the arrangement view: nearer 8/10 | Keeping the tab's timeline and the score's measures in step |
-| [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | 6/10 (sound); notation more | Writing drums readably on the score |
+| [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | Built 2026-12-29 | |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
-**The owner's plan, 2026-12-29:** build 4c (done), 3a (done) and 7 now. 6 (the Record tab, which is the arrangement view described
+**The owner's plan, 2026-12-29:** build 4c, 3a and 7 now (all three built).  6 (the Record tab, which is the arrangement view described
 under 6) comes later. Set aside: 1 (its audio lane lives in 6), 3b, 4b, and 5's painted scenes.
 
 ## 1. Mixer: play an audio file with the score
@@ -418,6 +418,8 @@ The owner attached a screenshot of Ableton Live's arrangement right-click menu. 
 - Which part follows the other when the BPM changes: the audio lane keeps its timing; the MIDI lanes keep their beats?
 
 ## 7. Drums: a Drum Sampler with 64 pads
+
+**Built 2026-12-29**: see SPEC.md (Drums) and DECISIONS.md.
 
 Asked 2026-12-29.
 

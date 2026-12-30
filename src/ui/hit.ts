@@ -2,6 +2,8 @@
  * What a click on the score means: select a note, or place one at the end of a measure.
  * Works on alphaTab's bounds only (no DOM), so it is tested against real rendered positions.
  */
+import type { InstrumentKind } from '../engine/tunings';
+import { drumAt } from '../engine/drums';
 import type * as alphaTab from '@coderline/alphatab';
 import type { AdapterResult } from '../engine/adapter/alphatab';
 import { LETTERS, letterToMidi, parseNoteName } from '../engine/pitch';
@@ -85,7 +87,8 @@ export function onHead(staffY: number, heads: number[]): boolean {
 }
 
 /** The sounding pitch at a height on the staff, in the key. Both clefs are drawn an octave above the sound (8vb). */
-export function pitchAt(staffY: number, kind: 'guitar' | 'bass', key: number): number {
+export function pitchAt(staffY: number, kind: InstrumentKind, key: number): number {
+	if (kind === 'drums') return drumAt(staffY);
 	// Bottom line: written E4 in treble, G2 in bass. Eight diatonic steps span the five lines.
 	const bottom = kind === 'bass' ? { letter: 4, octave: 1 } : { letter: 2, octave: 3 };
 	const n = bottom.octave * 7 + bottom.letter + Math.round((1 - staffY) * 8);

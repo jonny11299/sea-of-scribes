@@ -1116,3 +1116,48 @@ describe('editor: mixer and instrument limit', () => {
 		expect(ed.toXml({ mix: false })).not.toMatch(/volume|pan=|mute/);
 	});
 });
+
+describe('editor: drums', () => {
+	const midi = (ed: Editor) => notes(ed).map((e) => (e as NoteEvent).pitches.map((p) => pitchOf(ed.tuning, p)));
+	it('a part becomes drums keeping its pitches, takes the name Drums, and one undo turns it back', () => {
+		const ed = fresh();
+		ed.letter('E');
+		ed.letter('G');
+		const before = midi(ed);
+		expect(before).toEqual([[52], [55]]);
+		ed.setInstrumentType('drums');
+		expect(ed.tuning.id).toBe('drums');
+		expect(ed.track.name).toBe('Drums');
+		expect(midi(ed)).toEqual(before);
+		// A drum note's fret is its MIDI number.
+		expect((notes(ed)[0] as NoteEvent).pitches[0].fret).toBe(before[0][0]);
+		ed.undo();
+		expect([ed.tuning.id, ed.track.name]).toEqual(['standard', 'Guitar']);
+		ed.redo();
+		ed.setInstrumentType('pitched');
+		expect([ed.tuning.id, ed.track.name]).toEqual(['standard', 'Guitar']);
+		expect(midi(ed)).toEqual(before);
+	});
+	it('letters start at the kick and snare, chords hold up to six drums, and a note off the pads says so', () => {
+		const ed = fresh();
+		ed.setInstrumentType('drums');
+		ed.letter('C');
+		ed.letter('D');
+		expect(midi(ed)).toEqual([[36], [38]]);
+		expect(ed.message ?? '').not.toMatch(/off the Drum Sampler/);
+		ed.left();
+		for (let i = 0; i < 5; i++) ed.movePitch(1, 'octave');
+		expect(midi(ed)[1]).toEqual([98]);
+		ed.movePitch(1, 'half');
+		expect(midi(ed)[1]).toEqual([99]);
+		expect(ed.message ?? '').not.toMatch(/off the Drum Sampler/);
+		ed.movePitch(1, 'half');
+		expect(ed.message).toMatch(/off the Drum Sampler's pads/);
+	});
+	it('a new drum part on an empty score starts its notes on the kick', () => {
+		const ed = fresh();
+		ed.setInstrumentType('drums');
+		ed.right('notate');
+		expect(midi(ed)).toEqual([[36]]);
+	});
+});
