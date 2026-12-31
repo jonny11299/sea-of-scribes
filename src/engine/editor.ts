@@ -1372,12 +1372,19 @@ export class Editor {
 	}
 
 	/**
-	 * The Record tab's "use the file's tempo and meter": from measure `start` on, each measure takes these meters
-	 * and tempos (measures are added as needed). Notes stay where they are written.
+	 * The Record tab's "use the file's tempo": from measure `start` on, each measure takes these meters and tempos
+	 * (measures are added as needed). With `everywhere`, the measures before `start` take the file's opening tempo
+	 * too (their tempo changes go; their meters stay). Notes stay where they are written.
 	 */
-	applyTiming(start: number, list: { time: TimeSig; bpm: number; tempos: TempoChange[] }[]) {
+	applyTiming(start: number, list: { time: TimeSig; bpm: number; tempos: TempoChange[] }[], everywhere = false) {
 		return this.edit(() => {
 			while (this.track.measures.length < start + list.length) this.track.measures.push(newMeasure());
+			if (everywhere && list.length)
+				this.track.measures.slice(0, start).forEach((m, i) => {
+					if (i === 0) m.bpm = Math.round(list[0].bpm * 100) / 100;
+					else delete m.bpm;
+					delete m.tempos;
+				});
 			list.forEach((x, i) => {
 				const m = this.track.measures[start + i];
 				m.time = { ...x.time };

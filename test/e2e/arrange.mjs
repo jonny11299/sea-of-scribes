@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { wav } from './wav.mjs';
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const problems = [];
 page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
@@ -166,7 +166,7 @@ ok('the Record tab: a lane per instrument, the grid');
 await drop(lanes.first(), [{ name: 'riff.mid', bytes: midi(90, 3) }]);
 const dialog = page.getByRole('dialog', { name: 'MIDI file tempo' });
 assert.match(await dialog.textContent(), /90 BPM in 3\/4; the song is at 120 BPM/);
-await dialog.getByRole('button', { name: /Fit it to the song/ }).click();
+await dialog.getByRole('button', { name: /^No\b/ }).click();
 let a = await rec();
 assert.equal(a.clips.length, 1);
 assert.equal(a.clips[0].at, 4, 'dropped on bar 2, on the grid');
@@ -183,17 +183,45 @@ await page.keyboard.press(`${mod}+z`);
 assert.equal((await rec()).clips.length, 0, 'undo on the Record tab');
 await page.keyboard.press(`${mod}+Shift+z`);
 assert.equal((await rec()).clips.length, 1, 'and redo');
+// Native BPM: the file says 90; played really at 120, each of its beats is 120/90 of the song's.
+const native = page.getByRole('spinbutton', { name: 'Native BPM' });
+assert.equal(await native.getAttribute('placeholder'), '90', "the take's own tempo, the file's");
+await native.fill('120');
+await native.press('Enter');
+assert.ok(Math.abs((await rec()).clips[0].stretch - 4 / 3) < 1e-9, 'stretched by 120 / 90');
+assert.ok(Math.abs((await notesOfClip())[1][0] - (4 + 4 / 3)) < 1e-2, 'its beats 4/3 of a quarter apart');
+await native.fill('');
+await native.press('Enter');
+assert.equal((await rec()).clips[0].stretch, 1, 'cleared: its own beats again');
 await page.keyboard.press(`${mod}+z`);
+await page.keyboard.press(`${mod}+z`);
+await page.keyboard.press(`${mod}+z`);
+assert.equal((await rec()).clips.length, 0);
+// Yes, everywhere: the whole song takes the file's tempo, and its meter from bar 2.
 await drop(lanes.first(), [{ name: 'riff.mid', bytes: midi(90, 3) }]);
-await dialog.getByRole('button', { name: /Keep its timing exact/ }).click();
-const exact = await notesOfClip();
-assert.ok(
-	Math.abs(exact[1][0] - exact[0][0] - 4 / 3) < 1e-3,
-	'exact: a 90 BPM beat is 4/3 of a quarter at 120'
+await dialog.getByRole('button', { name: /Yes, everywhere/ }).click();
+assert.deepEqual(
+	await page.evaluate(() =>
+		window.sos
+			.editor()
+			.resolved()
+			.slice(0, 3)
+			.map((m) => [m.bpm, `${m.time.num}/${m.time.den}`])
+	),
+	[
+		[90, '4/4'],
+		[90, '3/4'],
+		[90, '3/4']
+	],
+	'everywhere: the tempo before bar 2 too'
 );
-await page.keyboard.press(`${mod}+z`);
+await page.keyboard.press(`${mod}+z`); // the clip
+await page.getByRole('button', { name: 'Notate', exact: true }).click();
+await page.keyboard.press(`${mod}+z`); // the song's timing
+await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+// Yes, from bar 2 on.
 await drop(lanes.first(), [{ name: 'riff.mid', bytes: midi(90, 3) }]);
-await dialog.getByRole('button', { name: /Use the file's tempo and meter/ }).click();
+await dialog.getByRole('button', { name: /Yes, from bar 2 on/ }).click();
 const timing = await page.evaluate(() =>
 	window.sos
 		.editor()
@@ -228,7 +256,7 @@ assert.deepEqual(
 	[120],
 	'undo in the score takes the timing back'
 );
-ok('a MIDI file with its own tempo: use it, fit to the song, or keep it exact');
+ok("a MIDI file with its own tempo: use it everywhere, from where it's dropped, or not (with a Native BPM)");
 
 // ---- clips: split, duplicate, delete, drag, trim, stretch ----
 await drop(lanes.first(), [{ name: 'riff.mid', bytes: midi(120, 4) }]); // no question: same tempo and meter
@@ -300,7 +328,56 @@ assert.deepEqual(
 	[8, 10],
 	'its notes twice as far apart'
 );
-ok('clips: split, duplicate, delete, move across lanes, trim and stretch, on the grid');
+// Alt-drag copies: the clip stays, its copy goes where it is dropped (one undo step).
+cb = await clip2.boundingBox();
+await page.keyboard.down('Alt');
+await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
+await page.mouse.down();
+await page.mouse.move(cb.x + cb.width / 2 + 8 * px, cb.y + cb.height / 2, { steps: 6 });
+await page.mouse.up();
+await page.keyboard.up('Alt');
+assert.deepEqual(
+	(await rec()).clips.filter((c) => c.lane === ids[1]).map((c) => c.at),
+	[8, 16],
+	'Alt-drag leaves the clip and drops a copy two bars on'
+);
+await page.keyboard.press(`${mod}+z`);
+assert.equal((await rec()).clips.filter((c) => c.lane === ids[1]).length, 1, 'one undo takes the copy back');
+// Copy, then paste at the playhead in the lane last clicked; the playhead moves to the copy's end.
+await clip2.click({ position: { x: 20, y: 40 } });
+await page.keyboard.press(`${mod}+c`);
+await page.mouse.click(rb.x + 24 * px - scrollX + 1, rb.y + 5);
+await page.keyboard.press(`${mod}+v`);
+a = await rec();
+assert.deepEqual(
+	a.clips.filter((c) => c.lane === ids[1]).map((c) => c.at),
+	[8, 24],
+	'pasted at the playhead'
+);
+assert.equal(a.playhead, 28, 'the playhead at its end');
+// The right-click menu: Split here cuts where it was clicked.
+const pasted = page.locator('.lanes .lane').nth(1).locator('.clip').nth(1);
+const pb = await pasted.boundingBox();
+await page.mouse.click(pb.x + 2 * px, pb.y + pb.height / 2, { button: 'right' });
+await page.getByRole('menuitem', { name: /Split here/ }).click();
+assert.deepEqual(
+	(await rec()).clips.filter((c) => c.lane === ids[1]).map((c) => c.at),
+	[8, 24, 26],
+	'split where it was right-clicked'
+);
+await page.keyboard.press(`${mod}+z`);
+await page.keyboard.press(`${mod}+z`);
+// Dragging the ruler down zooms in around the pointer; a click without a drag only moves the playhead.
+const z0 = await page.evaluate(() => window.sos.record.rec.pxPerQ);
+await page.mouse.move(rb.x + 200, rb.y + 8);
+await page.mouse.down();
+await page.mouse.move(rb.x + 200, rb.y + 80, { steps: 6 });
+await page.mouse.up();
+const z1 = await page.evaluate(() => window.sos.record.rec.pxPerQ);
+assert.ok(z1 > z0 * 1.5, `dragging the ruler down zooms in (${z0} → ${z1})`);
+await page.evaluate((z) => (window.sos.record.rec.pxPerQ = z), z0);
+await page.locator('.record-page .scroll').evaluate((e) => (e.scrollLeft = 0));
+ok('clips: split, duplicate, delete, move across lanes, trim and stretch, on the grid; copy, paste, Alt-drag, the menu; zoom by the ruler');
 
 // ---- playback ----
 await page.mouse.click(rb.x + 4 * px - scrollX + 1, rb.y + 5);
@@ -311,9 +388,42 @@ const pos = await page.evaluate(async () => {
 	return window.sos.record.rec.position;
 });
 assert.ok(pos > 4.3, 'the position moves');
+assert.notEqual(
+	await page.locator('.record-page .position').evaluate((e) => getComputedStyle(e).borderLeftColor),
+	await page.evaluate(() => getComputedStyle(document.querySelector('.rec')).color),
+	'not red: only recording is red'
+);
+// One transport: on Notate the arrangement keeps playing, Play shows it, and Space stops it.
+await page.getByRole('button', { name: 'Notate', exact: true }).click();
+assert.equal(await page.evaluate(() => window.sos.record.rec.playing), true, 'still playing on Notate');
+assert.equal(await page.getByRole('button', { name: '▶ Play' }).getAttribute('aria-pressed'), 'true');
 await page.keyboard.press('Space');
-assert.equal(await page.evaluate(async () => window.sos.record.rec.playing), false, 'Space stops');
-ok('plays the clips through their instruments from the playhead');
+assert.equal(await page.evaluate(() => window.sos.record.rec.playing || window.sos.app.playing), false, 'Space on Notate stops it');
+await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+// Following: once the line is 40% across, it stays there and the bars move under it.
+await page.evaluate(() => {
+	const r = window.sos.record.rec;
+	r.pxPerQ = 120;
+	r.follow = true;
+	r.playhead = 0;
+});
+await page.keyboard.press('Space');
+const line = async () =>
+	page.evaluate(() => {
+		const s = document.querySelector('.record-page .scroll');
+		return { x: document.querySelector('.record-page .position').getBoundingClientRect().x - s.getBoundingClientRect().x, w: s.clientWidth, scroll: s.scrollLeft };
+	});
+await page.waitForFunction(() => document.querySelector('.record-page .scroll').scrollLeft > 0, null, { timeout: 10000 });
+const f1 = await line();
+await page.waitForTimeout(500);
+const f2 = await line();
+assert.ok(f2.scroll > f1.scroll, 'the bars move');
+assert.ok(Math.abs(f1.x - f1.w * 0.4) < 3 && Math.abs(f2.x - f2.w * 0.4) < 3, `the line stays put (${f1.x}, ${f2.x} of ${f1.w})`);
+await page.keyboard.press('Space');
+await page.evaluate(() => (window.sos.record.rec.pxPerQ = 28));
+await page.locator('.record-page .scroll').evaluate((e) => (e.scrollLeft = 0));
+await page.waitForTimeout(100);
+ok('plays the clips through their instruments from the playhead; one transport across tabs; following glides');
 
 // ---- the audio lane ----
 await drop(page.locator('.audio-lane'), [{ name: 'backing.wav', bytes: [...wav(20, 2)] }]);

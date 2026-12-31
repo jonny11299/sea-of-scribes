@@ -3,10 +3,11 @@
 	 * The Record tab (IDEAS 6): an arrangement view after Ableton's. Time runs left to right in bars; a lane per
 	 * instrument holds clips of takes (recorded here or dropped in as MIDI files), and an audio lane holds a file to
 	 * play along with. Clips move, cut, duplicate, trim and stretch; a clip goes into the score through the Render
-	 * panel (Write to score). The score's transport is separate: this tab plays the arrangement.
+	 * panel (Write to score). The top bar's transport is the app's one transport: from here it plays the arrangement,
+	 * and whatever is already playing (the score too) shows here and keeps going.
 	 */
-	import { onMount } from 'svelte';
-	import { app, editor, isMac } from '../state.svelte';
+	import { onMount, flushSync } from 'svelte';
+	import { app, editor, isMac, saveSettings } from '../state.svelte';
 	import Knob from '../synth/Knob.svelte';
 	import {
 		rec,
@@ -22,8 +23,14 @@
 		undo,
 		redo,
 		splitSelected,
+		splitAt,
 		duplicateSelected,
 		deleteSelected,
+		copySelected,
+		cutSelected,
+		paste,
+		setClipNative,
+		takeOf,
 		setLane,
 		importMidi,
 		finishImport,
@@ -36,7 +43,7 @@
 		ADAPTIVE,
 		FIXED
 	} from './record.svelte';
-	import { laneOf, clipEnd, trimStart, trimEnd, stretchStart, stretchEnd, type Clip } from '../../engine/arrangement';
+	import { laneOf, clipEnd, copyClip, trimStart, trimEnd, stretchStart, stretchEnd, type Clip } from '../../engine/arrangement';
 	import { qToSec, secToQ } from '../../engine/timeline';
 	import { INSTRUMENT_COLORS } from '../../engine/model';
 	import { peaksPath } from '../synth/shapes';
@@ -92,11 +99,20 @@
 		return out;
 	});
 
+	// ---- where the sound is: the arrangement's playback, or the score's (it plays on when this tab opens) ----
+	const running = $derived(rec.playing || rec.scoreAt !== null);
+	const at = $derived(rec.playing ? rec.position : (rec.scoreAt ?? rec.playhead));
+
 	// ---- follow the sound ----
+	// Following, the view rides along with the sound (on the ferry): the line travels to 40% of the way across, then
+	// stays there while the bars glide under it, every frame, with no jumps. Scrolling sideways by hand stops following,
+	// as in Ableton.
+	const ANCHOR = 0.4;
 	$effect(() => {
-		const x = rec.position * px;
-		if (!rec.playing || !rec.follow || !scroller) return;
-		if (x < scroller.scrollLeft || x > scroller.scrollLeft + viewW * 0.85) scroller.scrollLeft = Math.max(0, x - viewW * 0.1);
+		const x = at * px;
+		if (!running || !rec.follow || !scroller) return;
+		const target = Math.max(0, x - viewW * ANCHOR);
+		if (target > scroller.scrollLeft || x < scroller.scrollLeft || x > scroller.scrollLeft + viewW) scroller.scrollLeft = target;
 	});
 
 	// ---- dragging clips ----
@@ -105,23 +121,36 @@
 	let lanesEl = $state<HTMLDivElement>();
 	const EDGE = 7;
 
+	/** Off the grid while dragging or clicking: Cmd (Ctrl), as in Ableton. Alt/Option is copy. */
+	const offGrid = (e: MouseEvent) => (isMac ? e.metaKey : e.ctrlKey);
+
 	function clipDown(e: PointerEvent, c: Clip, lane: number) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
+		menu = null;
 		rec.selected = c.id;
+		rec.lane = c.lane;
 		const el = e.currentTarget as HTMLElement;
 		const r = el.getBoundingClientRect();
 		const x = e.clientX - r.left;
 		const handle = (e.target as HTMLElement).dataset.handle;
 		const kind: Drag['kind'] = handle === 'stretch-start' || handle === 'stretch-end' ? handle : x < EDGE ? 'trim-start' : x > r.width - EDGE ? 'trim-end' : 'move';
-		drag = { id: c.id, kind, q0: qAt(e.clientX), orig: { ...c }, lane0: lane };
 		beginDrag();
+		let id = c.id;
+		if (kind === 'move' && e.altKey) {
+			// Alt-drag: drag a copy, leaving the clip where it was (one undo step with the move).
+			const copy = copyClip(c, c.at);
+			dragTo((a) => a.clips.push(copy));
+			id = copy.id;
+			rec.selected = copy.id;
+		}
+		drag = { id, kind, q0: qAt(e.clientX), orig: { ...c, id }, lane0: lane };
 		el.setPointerCapture(e.pointerId);
 	}
 	function clipMove(e: PointerEvent) {
 		if (!drag) return;
 		const d = drag;
-		const free = e.altKey; // Alt: off the grid
+		const free = offGrid(e);
 		const q = qAt(e.clientX);
 		const s = (v: number) => (free ? Math.max(0, v) : snap(v));
 		const o = d.orig;
@@ -155,7 +184,7 @@
 		const a = rec.arrangement.audio;
 		if (!audioDrag || !a) return;
 		let q = audioQ(audioDrag.offset) + qAt(e.clientX) - audioDrag.q0;
-		if (!e.altKey && q >= 0) q = snap(q);
+		if (!offGrid(e) && q >= 0) q = snap(q);
 		// Before the song's start (its first bars cut off), at the opening tempo.
 		const offset = q >= 0 ? qToSec(tl, q) : (q * 60) / tl.segments[0].bpm;
 		dragTo((x) => x.audio && (x.audio.offset = Math.max(-rec.audioSeconds, offset)));
@@ -165,11 +194,82 @@
 	const audioQ = (sec: number) => (sec >= 0 ? secToQ(tl, sec) : (sec * tl.segments[0].bpm) / 60);
 
 	// ---- the playhead ----
-	function setPlayhead(e: PointerEvent) {
+	const placeAt = (e: MouseEvent) => (offGrid(e) ? Math.max(0, qAt(e.clientX)) : snap(qAt(e.clientX)));
+	function setPlayhead(e: PointerEvent, lane?: string) {
 		if (e.button !== 0) return;
-		rec.playhead = e.altKey ? Math.max(0, qAt(e.clientX)) : snap(qAt(e.clientX));
+		menu = null;
+		rec.playhead = placeAt(e);
 		if (!rec.playing) rec.position = rec.playhead;
 		rec.selected = null;
+		if (lane) rec.lane = lane;
+	}
+
+	// ---- zoom by dragging the ruler (Ableton's): down zooms in, up zooms out, sideways scrolls; a click without a drag
+	// puts the playhead there ----
+	let rulerDrag: { x0: number; y0: number; q: number; px0: number; moved: boolean } | null = null;
+	function rulerDown(e: PointerEvent) {
+		if (e.button !== 0 || !scroller) return;
+		menu = null;
+		rulerDrag = { x0: e.clientX, y0: e.clientY, q: qAt(e.clientX), px0: rec.pxPerQ, moved: false };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
+	function rulerMove(e: PointerEvent) {
+		const d = rulerDrag;
+		if (!d || !scroller) return;
+		if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return;
+		d.moved = true;
+		setZoom(d.px0 * Math.exp((e.clientY - d.y0) / 90), d.q, e.clientX - scroller.getBoundingClientRect().left);
+	}
+	function rulerUp(e: PointerEvent) {
+		const d = rulerDrag;
+		rulerDrag = null;
+		if (d && !d.moved) setPlayhead(e);
+	}
+	/** Zooms to `pxPerQ`, keeping song position `q` at `x` px from the view's left edge. */
+	function setZoom(pxPerQ: number, q: number, x: number) {
+		if (!scroller) return;
+		rec.pxPerQ = Math.max(2, Math.min(400, pxPerQ));
+		flushSync(); // the canvas takes its new width before scrolling
+		scroller.scrollLeft = Math.max(0, q * rec.pxPerQ - x);
+		scrollLeft = scroller.scrollLeft;
+		if (running) rec.follow = false;
+	}
+
+	// ---- the overview: the whole song, with the part in view as a box. Drag the box to scroll, its edges to zoom (the
+	// other edge stays), or click beside it to go there ----
+	let overview = $state<HTMLDivElement>();
+	let ovW = $state(600);
+	const totalQ = $derived(Math.max(width, viewW) / px);
+	const box = $derived({ left: (scrollLeft / px / totalQ) * ovW, width: Math.min(ovW, (viewW / px / totalQ) * ovW) });
+	let ovDrag: { kind: 'move' | 'start' | 'end'; x0: number; q0: number; q1: number } | null = null;
+	function ovDown(e: PointerEvent) {
+		if (e.button !== 0 || !overview) return;
+		const x = e.clientX - overview.getBoundingClientRect().left;
+		const handle = (e.target as HTMLElement).dataset.edge as 'start' | 'end' | undefined;
+		const q0 = scrollLeft / px;
+		const q1 = q0 + viewW / px;
+		if (!handle && (x < box.left || x > box.left + box.width)) {
+			// Beside the box: centre the view there.
+			scroller!.scrollLeft = Math.max(0, (x / ovW) * totalQ * px - viewW / 2);
+			if (running) rec.follow = false;
+		}
+		ovDrag = { kind: handle ?? 'move', x0: e.clientX, q0: scroller!.scrollLeft / px, q1: scroller!.scrollLeft / px + (q1 - q0) };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
+	function ovMove(e: PointerEvent) {
+		const d = ovDrag;
+		if (!d || !scroller) return;
+		const dq = ((e.clientX - d.x0) / ovW) * totalQ;
+		if (d.kind === 'move') {
+			scroller.scrollLeft = Math.max(0, (d.q0 + dq) * px);
+			if (running) rec.follow = false;
+		} else if (d.kind === 'start') {
+			const q0 = Math.max(0, Math.min(d.q1 - 0.25, d.q0 + dq));
+			setZoom(viewW / (d.q1 - q0), q0, 0);
+		} else {
+			const q1 = Math.max(d.q0 + 0.25, d.q1 + dq);
+			setZoom(viewW / (q1 - d.q0), d.q0, 0);
+		}
 	}
 
 	// ---- files ----
@@ -199,13 +299,57 @@
 	}
 
 	function wheel(e: WheelEvent) {
-		if (!(e.ctrlKey || e.metaKey)) return;
+		if (!(e.ctrlKey || e.metaKey)) {
+			if (running && rec.follow && Math.abs(e.deltaX) > Math.abs(e.deltaY)) rec.follow = false;
+			return;
+		}
 		e.preventDefault();
 		const q = qAt(e.clientX);
 		const off = e.clientX - scroller!.getBoundingClientRect().left;
 		zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
 		requestAnimationFrame(() => scroller && (scroller.scrollLeft = q * rec.pxPerQ - off));
 	}
+
+	// ---- the clip menu (right-click) ----
+	let menu = $state<{ x: number; y: number; q: number; lane: string; clip: string | null } | null>(null);
+	function openMenu(e: MouseEvent, lane: string, clip: Clip | null) {
+		e.preventDefault();
+		e.stopPropagation();
+		if (clip) rec.selected = clip.id;
+		rec.lane = lane;
+		menu = { x: e.clientX, y: e.clientY, q: placeAt(e), lane, clip: clip?.id ?? null };
+	}
+	function pasteHere() {
+		if (!menu) return;
+		rec.playhead = menu.q;
+		rec.lane = menu.lane;
+		menu = null;
+		paste();
+	}
+	/** A menu item: closes the menu, then acts on where it was opened. */
+	const run = (fn: (m: NonNullable<typeof menu>) => void) => () => {
+		const m = menu;
+		menu = null;
+		if (m) fn(m);
+	};
+
+	// ---- the selected clip's details ----
+	/** Native BPM, typed: a tempo sets it, an empty field clears it, anything else puts the field back. */
+	function commitNative(el: HTMLInputElement) {
+		if (!selected) return;
+		const text = el.value.trim();
+		const v = text === '' ? null : Number(text);
+		if (v !== null && !(v >= 10 && v <= 999)) {
+			el.value = selected.native ? String(selected.native) : '';
+			return;
+		}
+		if (v !== (selected.native ?? null)) setClipNative(selected.id, v);
+	}
+	const bars = (q0: number, q1: number) => {
+		const a = tl.measures.reduce((b, x) => (x.q <= q0 + 1e-9 ? x : b), tl.measures[0]);
+		const len = q1 - q0;
+		return `${Math.round((len / a.len) * 100) / 100} bar${Math.abs(len / a.len - 1) < 0.005 ? '' : 's'}`;
+	};
 
 	const gridValue = $derived(rec.grid.mode === 'adaptive' ? `a:${rec.grid.adaptive}` : `f:${rec.grid.fixed}`);
 	function setGrid(v: string) {
@@ -226,9 +370,12 @@
 <div class="record-page">
 	<header class="bar" role="toolbar" aria-label="Record">
 		<div class="group" role="group" aria-label="Arrangement position">
-			<span class="mute">The transport above plays and records this tab.</span>
-			<span class="pos" title="Bar . beat . sixteenth">{fmtPos(rec.playing ? rec.position : rec.playhead)}</span>
-			<label title="Scroll along with the sound while playing"><input type="checkbox" bind:checked={rec.follow} /> Follow</label>
+			<span class="pos" title="Bar . beat . sixteenth">{fmtPos(at)}</span>
+			<label title="Ride along with the sound while playing: the line stays put and the bars glide under it"><input type="checkbox" bind:checked={rec.follow} /> Follow</label>
+			<label title="Bars of clicks before recording starts">
+				<span class="mute">Count-in</span>
+				<input class="count" type="number" min="0" max="8" aria-label="Count-in (bars)" bind:value={app.settings.countIn} onchange={saveSettings} />
+			</label>
 		</div>
 		<div class="group" role="group" aria-label="Grid and zoom">
 			<label>
@@ -243,16 +390,22 @@
 				</select>
 			</label>
 			<label title="Divide the grid in threes"><input type="checkbox" bind:checked={rec.grid.triplet} /> Triplet</label>
-			<button aria-label="Zoom out" title="Zoom out (−, or {mod}scroll)" onclick={() => zoom(0.8)}>−</button>
-			<button aria-label="Zoom in" title="Zoom in (+, or {mod}scroll)" onclick={() => zoom(1.25)}>+</button>
+			<button aria-label="Zoom out" title="Zoom out (−, {mod}scroll, or drag up on the ruler)" onclick={() => zoom(0.8)}>−</button>
+			<button aria-label="Zoom in" title="Zoom in (+, {mod}scroll, or drag down on the ruler)" onclick={() => zoom(1.25)}>+</button>
 		</div>
 		<div class="group" role="group" aria-label="Clip">
-			<button disabled={!selected} title="Cut the selected clip at the playhead (S)" onclick={splitSelected}>Split</button>
+			<button disabled={!selected} title="Cut the selected clip in two at the playhead (S)" onclick={splitSelected}>Split</button>
+			<button disabled={!selected} title="Copy the clip ({mod}C); Paste puts it at the playhead" onclick={copySelected}>Copy</button>
+			<button disabled={!rec.copied} title="Paste the copied clip at the playhead, in the lane last clicked ({mod}V)" onclick={paste}>Paste</button>
 			<button disabled={!selected} title="A copy right after it ({mod}D)" onclick={duplicateSelected}>Duplicate</button>
-			<button disabled={!selected} title="Delete the clip (Delete); its take stays with the song" onclick={deleteSelected}>Delete</button>
-			<button disabled={!selected} title="Quantize this clip into the score (opens the Render panel)" onclick={() => writeToScore()}>Write to score…</button>
+			<button disabled={!selected} title="Delete the clip (Delete; {mod}X cuts it to paste elsewhere); its take stays with the song" onclick={deleteSelected}>Delete</button>
 			<button disabled={!rec.canUndo} title="Undo on the Record tab ({mod}Z)" onclick={undo}>Undo</button>
 			<button disabled={!rec.canRedo} title="Redo on the Record tab ({mod}⇧Z)" onclick={redo}>Redo</button>
+		</div>
+		<div class="group" role="group" aria-label="To the score">
+			<button class="plaque" disabled={!selected} title="Quantize the selected clip into the score (opens Render take on Notate). Double-click a clip does the same" onclick={() => writeToScore()}
+				>Write to score…</button
+			>
 		</div>
 		<div class="group" role="group" aria-label="Files">
 			<input bind:this={midiInput} type="file" accept=".mid,.midi,.smf,.kar,audio/midi" hidden onchange={pickMidi} />
@@ -306,7 +459,14 @@
 		>
 			<div class="canvas" style:width="{Math.max(width, viewW)}px">
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="ruler" onpointerdown={setPlayhead} title="Click to put the playhead here (Alt: off the grid)">
+				<div
+					class="ruler"
+					onpointerdown={rulerDown}
+					onpointermove={rulerMove}
+					onpointerup={rulerUp}
+					onpointercancel={() => (rulerDrag = null)}
+					title="Click to put the playhead here ({mod}: off the grid). Drag down to zoom in, up to zoom out, sideways to scroll"
+				>
 					{#each lines as l, i (i)}
 						{#if l.kind === 'bar'}
 							<span class="tick" style:left="{l.x}px"></span>
@@ -323,7 +483,7 @@
 				<div
 					class="lane audio-lane"
 					class:over={over === 'audio'}
-					onpointerdown={setPlayhead}
+					onpointerdown={(e) => setPlayhead(e)}
 					ondragover={(e) => {
 						e.preventDefault();
 						over = 'audio';
@@ -335,7 +495,7 @@
 						{@const x0 = audioQ(audioLane.offset) * px}
 						{@const x1 = audioQ(audioLane.offset + rec.audioSeconds) * px}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div class="clip audio" class:muted={audioLane.mute} style:left="{x0}px" style:width="{Math.max(4, x1 - x0)}px" onpointerdown={audioDown} onpointermove={audioMove} onpointerup={() => (audioDrag = null)} title="Drag to move the audio in time (Alt: off the grid)">
+						<div class="clip audio" class:muted={audioLane.mute} style:left="{x0}px" style:width="{Math.max(4, x1 - x0)}px" onpointerdown={audioDown} onpointermove={audioMove} onpointerup={() => (audioDrag = null)} title="Drag to move the audio in time ({mod}: off the grid)">
 							<span class="label">{audioLane.name}</span>
 							<svg width={Math.max(4, x1 - x0)} height={LANE_H - 18} preserveAspectRatio="none" viewBox="0 0 {Math.max(4, x1 - x0)} {LANE_H - 18}">
 								<path d={peaksPath(rec.audioPeaks, 0, 0, Math.max(4, x1 - x0), LANE_H - 18)} />
@@ -350,7 +510,8 @@
 							class="lane"
 							class:over={over === t.id}
 							style:--inst="var(--inst-{t.color + 1})"
-							onpointerdown={setPlayhead}
+							onpointerdown={(e) => setPlayhead(e, t.id)}
+							oncontextmenu={(e) => openMenu(e, t.id, null)}
 							ondragover={(e) => {
 								e.preventDefault();
 								over = t.id;
@@ -378,7 +539,8 @@
 									onpointermove={clipMove}
 									onpointerup={clipUp}
 									ondblclick={() => writeToScore(c.id)}
-									title="{clipName(c)}{c.stretch !== 1 ? ` · stretched ×${Math.round(c.stretch * 100) / 100}` : ''}. Drag to move (Alt: off the grid); edges trim; the corner handles stretch. Double-click to write it to the score"
+									oncontextmenu={(e) => openMenu(e, t.id, c)}
+									title="{clipName(c)}{c.stretch !== 1 ? ` · stretched ×${Math.round(c.stretch * 100) / 100}` : ''}. Drag to move ({mod}: off the grid; {isMac ? 'Option' : 'Alt'}: a copy); edges trim; the corner handles stretch. Right-click for more. Double-click to write it to the score"
 								>
 									<span class="label">{clipName(c)}{c.stretch !== 1 ? ` ×${Math.round(c.stretch * 100) / 100}` : ''}</span>
 									<svg width={w} height={LANE_H - 18}>
@@ -396,37 +558,123 @@
 					{/each}
 				</div>
 				<div class="playhead" style:left="{rec.playhead * px}px" aria-hidden="true"></div>
-				{#if rec.playing}<div class="position" style:left="{rec.position * px}px" aria-hidden="true"></div>{/if}
+				<!-- Where the sound is. Red only while recording. -->
+				{#if running}<div class="position" class:recording={!!rec.recording} style:left="{at * px}px" aria-hidden="true"></div>{/if}
 			</div>
 		</div>
 	</div>
+
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div
+		class="overview"
+		bind:this={overview}
+		bind:clientWidth={ovW}
+		onpointerdown={ovDown}
+		onpointermove={ovMove}
+		onpointerup={() => (ovDrag = null)}
+		onpointercancel={() => (ovDrag = null)}
+		title="The whole song. Drag the box to scroll, its edges to zoom; click beside it to go there"
+	>
+		{#each rec.arrangement.clips as c (c.id)}
+			{@const lane = tracks.findIndex((t) => t.id === c.lane)}
+			{#if lane >= 0}
+				<span
+					class="mini"
+					style:left="{(c.at / totalQ) * ovW}px"
+					style:width="{Math.max(2, ((clipEnd(c) - c.at) / totalQ) * ovW)}px"
+					style:top="{2 + (lane / Math.max(1, tracks.length)) * 14}px"
+					style:--inst="var(--inst-{tracks[lane].color + 1})"
+				></span>
+			{/if}
+		{/each}
+		{#if running}<span class="mini-pos" class:recording={!!rec.recording} style:left="{(at / totalQ) * ovW}px"></span>{/if}
+		<div class="box" style:left="{box.left}px" style:width="{Math.max(8, box.width)}px">
+			<span class="edge start" data-edge="start" title="Drag to zoom (the right edge stays)"></span>
+			<span class="edge end" data-edge="end" title="Drag to zoom (the left edge stays)"></span>
+		</div>
+	</div>
+
+	{#if selected}
+		{@const take = (void rec.rev, takeOf(selected))}
+		<div class="inspector" role="group" aria-label="Selected clip">
+			<strong class="name" title={clipName(selected)}>{clipName(selected)}</strong>
+			<span class="mute">from {fmtPos(selected.at)} · {bars(selected.at, clipEnd(selected))}</span>
+			<label title="The tempo the notes were really played at. The clip stretches so each of those beats is one of the song's; empty plays the notes' beats as they are">
+				<span>Native BPM</span>
+				<input
+					class="bpm"
+					type="number"
+					min="10"
+					max="999"
+					step="any"
+					placeholder={take ? String(take.bpm) : ''}
+					aria-label="Native BPM"
+					value={selected.native ?? ''}
+					onchange={(e) => commitNative(e.currentTarget)}
+					onkeydown={(e) => {
+						e.stopPropagation();
+						if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+					}}
+				/>
+			</label>
+			<span class="mute">
+				{#if Math.abs(selected.stretch - 1) > 1e-6}
+					{@const pct = Math.round(Math.abs(selected.stretch - 1) * 1000) / 10}
+					×{Math.round((1 / selected.stretch) * 1000) / 1000} speed, {pct}% {selected.stretch > 1 ? 'longer' : 'shorter'}
+				{:else}at its own beats{/if}
+				{#if take}· the take's tempo {take.bpm} BPM{/if}
+			</span>
+		</div>
+	{/if}
+
 	<p class="mute hint">
-		Drop MIDI files on a lane, an audio file anywhere. Drag clips to move them (Alt: off the grid), their edges to trim, their corner handles to
-		stretch. S splits at the playhead, {mod}D duplicates, Delete removes. Write to score quantizes a clip into the notation.
+		Drop MIDI files on a lane, an audio file anywhere. Drag clips to move them ({mod}: off the grid), {isMac ? 'Option' : 'Alt'}-drag to copy, drag
+		their edges to trim, their corner handles to stretch. S splits at the playhead, {mod}C / {mod}X / {mod}V copy, cut and paste, {mod}D duplicates,
+		Delete removes; right-click for all of these. Drag the ruler down or up to zoom.
 	</p>
+
+	{#if menu}
+		{@const m = menu}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="menu-back" onpointerdown={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
+		<div class="menu" role="menu" aria-label="Clip" style:left="{m.x}px" style:top="{m.y}px">
+			{#if m.clip}
+				<button role="menuitem" onclick={run(cutSelected)}><span>Cut</span><span class="keys">{mod}X</span></button>
+				<button role="menuitem" onclick={run(copySelected)}><span>Copy</span><span class="keys">{mod}C</span></button>
+			{/if}
+			<button role="menuitem" disabled={!rec.copied} onclick={pasteHere}><span>Paste here</span><span class="keys">{mod}V</span></button>
+			{#if m.clip}
+				<button role="menuitem" onclick={run(duplicateSelected)}><span>Duplicate</span><span class="keys">{mod}D</span></button>
+				<button role="menuitem" onclick={run((m) => splitAt(m.clip, m.q))}><span>Split here</span><span class="keys"></span></button>
+				<button role="menuitem" onclick={run(deleteSelected)}><span>Delete</span><span class="keys">Delete</span></button>
+				<button role="menuitem" onclick={run((m) => writeToScore(m.clip))}><span>Write to score…</span><span class="keys"></span></button>
+			{/if}
+		</div>
+	{/if}
 
 	{#if rec.importing}
 		{@const job = rec.importing}
+		{@const bar = tl.measures.reduce((b, x) => (x.q <= job.at + 1e-9 ? x : b), tl.measures[0]).index + 1}
 		<div class="dialog-back">
 			<div class="dialog" role="dialog" aria-modal="true" aria-label="MIDI file tempo">
-				<h2>{job.name} has its own tempo</h2>
+				<h2>Use the tempo of {job.name}?</h2>
 				<p>
 					The file is at {job.fileBpm} BPM{job.file.tempos.length > 1 ? ` (with ${job.file.tempos.length - 1} tempo changes)` : ''}{job.file.meters.length
 						? ` in ${job.file.meters.map((m) => `${m.num}/${m.den}`).filter((v, i, a) => a.indexOf(v) === i).join(', ')}`
 						: ''}; the song is at {job.songBpm} BPM there.
 				</p>
 				<div class="choices">
-					<button onclick={() => finishImport('file')}>
-						<strong>Use the file's tempo and meter</strong>
-						<span class="mute">The song takes them on from the bar it's dropped on. The notes keep their beats and their timing.</span>
+					<button onclick={() => finishImport('everywhere')}>
+						<strong>Yes, everywhere</strong>
+						<span class="mute">The whole song takes the file's tempo; from bar {bar} on, its meter and tempo changes too. The notes keep their beats.</span>
 					</button>
-					<button onclick={() => finishImport('song')}>
-						<strong>Fit it to the song</strong>
-						<span class="mute">The notes keep their beats and play at the song's tempo.</span>
+					<button onclick={() => finishImport('here')}>
+						<strong>Yes, from bar {bar} on</strong>
+						<span class="mute">The song takes the file's tempo and meter from the bar it's dropped on; before that it keeps its own.</span>
 					</button>
-					<button onclick={() => finishImport('exact')}>
-						<strong>Keep its timing exact</strong>
-						<span class="mute">The notes keep their time in seconds, wherever that falls in the song's bars, as a recording would.</span>
+					<button onclick={() => finishImport('no')}>
+						<strong>No</strong>
+						<span class="mute">The song keeps its tempo. The notes keep their beats and play at the song's tempo; the clip's Native BPM can change that later.</span>
 					</button>
 				</div>
 				<div class="row end"><button onclick={() => finishImport(null)}>Cancel</button></div>
@@ -439,7 +687,7 @@
 	.record-page {
 		height: 100%;
 		display: grid;
-		grid-template-rows: auto minmax(0, 1fr) auto;
+		grid-template-rows: auto minmax(0, 1fr) auto auto auto;
 		gap: var(--space-2xs);
 		padding: var(--space-2xs) var(--space-s);
 		min-height: 0;
@@ -547,7 +795,7 @@
 		height: var(--ruler-h);
 		border-bottom: var(--hair) solid var(--border);
 		background: var(--surface);
-		cursor: text;
+		cursor: zoom-in;
 		z-index: 2;
 	}
 	.tick {
@@ -677,8 +925,119 @@
 	.playhead {
 		border-left: 2px dashed var(--primary);
 	}
+	/* Where the sound is: the text colour; red is kept for recording. */
 	.position {
-		border-left: 2px solid var(--bad);
+		border-left: 2px solid var(--heading);
+	}
+	.position.recording {
+		border-left-color: var(--bad);
+	}
+	.count {
+		width: calc(6ch * var(--ch-floor));
+		text-align: center;
+	}
+	/* Write to score: the quiet emphasis of the top bar's Export, a framed plaque with a double hairline. */
+	.plaque:not(:disabled) {
+		border-color: var(--orn);
+		box-shadow:
+			inset 0 0 0 2px var(--surface),
+			inset 0 0 0 3px var(--orn-line);
+	}
+	.overview {
+		position: relative;
+		height: 20px;
+		margin-left: 13em;
+		border: var(--hair) solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		cursor: pointer;
+		touch-action: none;
+		overflow: hidden;
+	}
+	.mini {
+		position: absolute;
+		height: 3px;
+		background: var(--inst);
+		pointer-events: none;
+	}
+	.mini-pos {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		border-left: var(--hair) solid var(--heading);
+		pointer-events: none;
+	}
+	.mini-pos.recording {
+		border-left-color: var(--bad);
+	}
+	.box {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		border: var(--hair) solid var(--primary);
+		background: color-mix(in srgb, var(--primary) 12%, transparent);
+		cursor: grab;
+	}
+	.edge {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 7px;
+		cursor: ew-resize;
+	}
+	.edge.start {
+		left: -3px;
+	}
+	.edge.end {
+		right: -3px;
+	}
+	.inspector {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2xs) var(--space-s);
+		padding: var(--space-3xs) var(--space-2xs);
+		border: var(--hair) solid var(--border);
+		border-radius: var(--radius-card);
+		background: var(--surface);
+	}
+	.inspector .name {
+		max-width: 20em;
+	}
+	.bpm {
+		width: calc(7ch * var(--ch-floor));
+	}
+	.menu-back {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+	}
+	.menu {
+		position: fixed;
+		z-index: 41;
+		display: grid;
+		gap: 2px;
+		min-width: 13em;
+		padding: var(--space-3xs);
+		background: var(--surface);
+		border: var(--hair) solid var(--orn-line);
+		border-radius: var(--radius-card);
+		box-shadow: 0 var(--space-3xs) var(--space-xs) var(--field-shadow);
+	}
+	.menu button {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-s);
+		border-color: transparent;
+		background: transparent;
+		text-align: left;
+	}
+	.menu button:hover:not(:disabled) {
+		background: var(--button-hover);
+	}
+	.keys {
+		color: var(--text-mute);
+		font-size: 0.85em;
 	}
 	.hint {
 		margin: 0;

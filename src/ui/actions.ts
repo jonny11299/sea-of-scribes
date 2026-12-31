@@ -8,10 +8,11 @@ import { readScore } from '../engine/scoreXml';
 import { readTake, writeTake } from '../engine/take';
 import { exportGp, exportMidi } from '../engine/adapter/alphatab';
 import * as platform from './platform';
-import { startRecording, stopRecording, isRecording, takeMeters } from './recorder';
+import { takeMeters } from './recorder';
 import { player } from './player';
 import { songSound, loadSongSound } from './synth/synth.svelte';
-import { arrangementFiles, loadArrangement } from './record/record.svelte';
+import * as arrangement from './record/record.svelte';
+import { arrangementFiles, loadArrangement, rec, songTimeline } from './record/record.svelte';
 
 function errorText(e: unknown) {
 	return e instanceof Error ? e.message : String(e);
@@ -153,38 +154,40 @@ export async function exportFile(format: platform.ExportFormat) {
 	}
 }
 
+/**
+ * One transport for the whole app. Two things can play: the score (alphaTab, from the selected note, on Notate and
+ * Tab) and the arrangement (the Record tab, from its playhead). Whichever is running keeps running when the window
+ * tab changes, and Play, Stop and Space act on it from any tab; only when nothing is running does Play start the
+ * one belonging to the tab in front. Recording always happens on the Record tab.
+ */
+export const arrangementRunning = () => rec.playing || !!rec.recording;
+
 export function togglePlay() {
-	if (isRecording()) return stopRecord();
+	if (arrangementRunning()) return arrangement.stop();
+	if (app.playing) return player.stop();
+	if (app.tab === 'record') return arrangement.play();
 	player.toggle();
 }
 
 export function stop() {
-	if (isRecording()) return stopRecord();
+	if (arrangementRunning()) arrangement.stop();
 	player.stop();
 }
 
+/**
+ * Record: on the Record tab, into the armed lane from the playhead. From Notate or Tab it goes to the Record tab first
+ * and records from the selected measure.
+ */
 export function toggleRecord() {
-	if (isRecording()) return stopRecord();
+	if (rec.recording) return arrangement.stop();
 	if (app.render) return say('Commit or cancel the render first');
 	player.stop();
-	startRecording();
-}
-
-function stopRecord() {
-	const take = stopRecording();
-	if (!take) return;
-	takes.set(take.id, { take, saved: false });
-	if (app.project.dir) {
-		platform
-			.writeTake(app.project.dir, take.id, writeTake(take))
-			.then(() => {
-				const t = takes.get(take.id);
-				if (t) t.saved = true;
-			})
-			.catch((e) => say(`Take not saved: ${errorText(e)}`));
+	if (app.tab !== 'record') {
+		const [m] = editor().selectedMeasures();
+		rec.playhead = rec.position = songTimeline().measures[m]?.q ?? 0;
+		app.tab = 'record';
 	}
-	app.render = { take, start: take.measure };
-	say(`Recorded ${take.notes.length} notes. Pick a grid and commit.`);
+	arrangement.record();
 }
 
 /** Re-render: reopen the render panel with the take of the selected notes. */

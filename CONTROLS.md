@@ -198,3 +198,23 @@ Running list of every control, in the order it was built. Format: key / click / 
 - Lane header: Arm (●), Mute (M), Offset knob — Record tab — Record tab
 - Audio lane header: Mute (M), Level knob, × — Record tab — Record tab
 - Double-click a clip — Record tab — Write to score… — Record tab
+- Top bar layout — top bar — tabs, the song's name and the file buttons above the transport, the name centred on it; narrow: tabs and File/Export on the first row, the name on its own — owner's notes 2026-12-30
+- Play / Stop / Space — every window tab — one transport: stops whatever is playing (the score or the arrangement) from any tab; with nothing playing, plays the tab in front's — owner's notes 2026-12-30
+- ● Record — Notate, Tab — goes to the Record tab and records there from the selected measure (no more recording on Notate) — owner's notes 2026-12-30
+- Recording side tab — Notate, Tab — removed; Tuning and Mixer remain — owner's notes 2026-12-30
+- Count-in field — Record tab toolbar — bars of clicks before recording — owner's notes 2026-12-30
+- Click volume, Accent the click on group starts, Legato window — Settings › Recording — moved from the Recording panel — owner's notes 2026-12-30
+- Side tabs — Notate, Tab — can't open while Render take is open (it has the side to itself) — owner's notes 2026-12-30
+- Velocity (graph, threshold, ranges, curve, Reset) — inside Render take — moved from the Recording panel — owner's notes 2026-12-30
+- Offset knob (−1 … +1 bar, Shift fine, double-click 0), − 1/16, + 1/16, 0 — Render take — moves every note, previewed live — owner's notes 2026-12-30
+- Chord window (ms) — Render take › Bar structure — moved from the Recording panel — owner's notes 2026-12-30
+- Drag the ruler down / up / sideways — Record tab — zoom in / out / scroll; a click still puts the playhead there — owner's notes 2026-12-30
+- Overview strip: drag the box, drag its edges, click beside it — Record tab, under the lanes — scroll / zoom / go there — owner's notes 2026-12-30
+- Follow — Record tab toolbar — now glides: the line stays put and the bars move; scrolling sideways by hand turns it off — owner's notes 2026-12-30
+- Mod while dragging or clicking — Record tab — off the grid (was Alt) — owner's notes 2026-12-30
+- Alt/Option-drag a clip — Record tab — drags a copy, the clip stays — owner's notes 2026-12-30
+- Mod+C / Mod+X / Mod+V, Copy and Paste buttons — Record tab — copy, cut, paste clips (at the playhead, in the lane last clicked) — owner's notes 2026-12-30
+- Right-click a clip: Cut, Copy, Paste here, Duplicate, Split here, Delete, Write to score…; right-click a lane: Paste here — Record tab — owner's notes 2026-12-30
+- Native BPM field — Record tab, under the lanes, for the selected clip — stretches the clip so those beats are the song's; empty clears — owner's notes 2026-12-30
+- MIDI tempo dialog: Yes, everywhere / Yes, from bar N on / No / Cancel — Record tab — replaces Use the file's tempo and meter / Fit it to the song / Keep its timing exact — owner's notes 2026-12-30
+- Write to score… — Record tab toolbar — now in a group of its own, with Export's framed look — owner's notes 2026-12-30

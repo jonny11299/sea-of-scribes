@@ -14,21 +14,19 @@
 	import { player } from './ui/player';
 	import InstrumentTabs from './ui/InstrumentTabs.svelte';
 	import { INSTRUMENT_COLORS } from './engine/model';
-	import RecordingPanel from './ui/panels/RecordingPanel.svelte';
-	import VelocityPanel from './ui/panels/VelocityPanel.svelte';
 	import TuningPanel from './ui/panels/TuningPanel.svelte';
 	import MixerPanel from './ui/panels/MixerPanel.svelte';
 	import RenderPanel from './ui/panels/RenderPanel.svelte';
 	import { handleKey, menuAction } from './ui/keys';
 	import { host } from './ui/platform';
 	import { initMidi, selectInput, onDevicesChanged, onNote, mapMustang } from './ui/midi';
-	import { isRecording } from './ui/recorder';
+	import { rec } from './ui/record/record.svelte';
 	import { fingerChord } from './engine/fingering';
 	import type { Pitch } from './engine/model';
 
-	// Side tabs: one open at a time. Recording holds the recording and velocity settings.
+	// Side tabs: one open at a time. Recording happens on the Record tab; rendering a take (with its velocity) has the
+	// side to itself while it is open.
 	const panelList = [
-		{ id: 'recording', label: 'Recording' },
 		{ id: 'tuning', label: 'Tuning' },
 		{ id: 'mixer', label: 'Mixer' }
 	] as const;
@@ -88,8 +86,8 @@
 			offDevices = onDevicesChanged(connect); // a guitar plugged in later
 			offNote = onNote((m) => {
 				if (!m.on) return;
-				if (!isRecording()) app.hits = [...app.hits.slice(-23), { vel: m.vel, t: performance.now() }];
-				if (isRecording() || !app.settings.stepEntry || !scoreTab || app.box || app.render) return;
+				app.hits = [...app.hits.slice(-23), { vel: m.vel, t: performance.now() }];
+				if (rec.recording || !app.settings.stepEntry || !scoreTab || app.box || app.render) return;
 				const p = mapMustang(m.channel, m.note, app.settings.mustangOpen) ?? fingerChord([m.note], editor().tuning)?.[0];
 				if (!p) return;
 				if (!pending) pending = { pitches: [], vel: m.vel, timer: 0 };
@@ -123,7 +121,7 @@
 	<header>
 		<TopBar />
 		{#if scoreTab}
-			<div inert={!!app.render || !!app.recording}>
+			<div inert={!!app.render}>
 				<Palette />
 				<div class="parts">
 					<InstrumentTabs />
@@ -152,11 +150,11 @@
 		</div>
 		{#if scoreTab}
 			<aside class="side" class:open={anyPanel}>
-				<div class="toggles" role="toolbar" aria-label="Panels">
+				<div class="toggles" role="toolbar" aria-label="Panels" inert={!!app.render}>
 					{#each panelList as p (p.id)}
 						<button
 							class="styled"
-							aria-pressed={app.panel === p.id}
+							aria-pressed={!app.render && app.panel === p.id}
 							onclick={() => (app.panel = app.panel === p.id ? null : p.id)}
 						>
 							{p.label}
@@ -169,10 +167,6 @@
 							{#key app.render.take.id + (app.render.replaceTake ?? '')}
 								<RenderPanel />
 							{/key}
-						{/if}
-						{#if app.panel === 'recording'}
-							<RecordingPanel />
-							<VelocityPanel />
 						{:else if app.panel === 'tuning'}
 							<TuningPanel />
 						{:else if app.panel === 'mixer'}

@@ -103,7 +103,7 @@ function loadSettings(): Settings {
 export const app = $state({
 	tab: 'notate' as WindowTab,
 	/** The open side tab, if any. */
-	panel: null as 'recording' | 'tuning' | 'mixer' | null,
+	panel: null as 'tuning' | 'mixer' | null,
 	settings: loadSettings(),
 	rev: 0,
 	project: { dir: null as string | null, name: 'Untitled' },
@@ -113,7 +113,6 @@ export const app = $state({
 	exporting: false,
 	playing: false,
 	playerReady: false,
-	recording: false as false | 'count-in' | 'recording',
 	box: null as Box,
 	help: false,
 	/** Render panel: the take being rendered, and whether it replaces an earlier render. */

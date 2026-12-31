@@ -3,7 +3,7 @@
  * on Mac. "Mod" is Cmd on Mac and Ctrl elsewhere. Every control here is listed in CONTROLS.md.
  */
 import { app, editor, isMac } from './state.svelte';
-import { recordKey, undo as undoRecord, redo as redoRecord } from './record/record.svelte';
+import { recordKey, undo as undoRecord, redo as redoRecord, rec, copySelected, cutSelected, paste } from './record/record.svelte';
 import { host, inElectron } from './platform';
 import * as actions from './actions';
 import type { Letter } from '../engine/pitch';
@@ -33,9 +33,12 @@ export function menuAction(action: string) {
 		document.execCommand(textActions[action]);
 		return;
 	}
-	// The Record tab has its own undo (its arrangement).
-	if (app.tab === 'record' && (action === 'undo' || action === 'redo') && !app.box && !app.help) return action === 'undo' ? undoRecord() : redoRecord();
-	if (textActions[action] && (app.recording || app.render || app.box || app.help || (app.tab !== 'notate' && app.tab !== 'tab'))) return;
+	// The Record tab has its own undo (its arrangement), and its own copy, cut and paste (clips).
+	if (app.tab === 'record' && !app.box && !app.help) {
+		const own: Record<string, () => void> = { undo: undoRecord, redo: redoRecord, copy: copySelected, cut: cutSelected, paste };
+		if (own[action]) return own[action]();
+	}
+	if (textActions[action] && (rec.recording || app.render || app.box || app.help || (app.tab !== 'notate' && app.tab !== 'tab'))) return;
 	const ed = editor();
 	switch (action) {
 		case 'undo':
@@ -94,26 +97,20 @@ function editKey(e: KeyboardEvent) {
 		}
 		return;
 	}
+	// Space is the one transport's, on every tab: it stops whatever is playing, or plays this tab's.
+	if (e.code === 'Space' && !isTyping(e.target) && !app.box && !e.metaKey && !e.ctrlKey && !e.altKey) {
+		e.preventDefault();
+		actions.togglePlay();
+		return;
+	}
 	if (app.tab === 'record') {
 		if (!isTyping(e.target) && !app.box) recordKey(e, isMac ? e.metaKey : e.ctrlKey);
 		return;
 	}
-	if (app.tab !== 'notate' && app.tab !== 'tab') {
-		if (e.code === 'Space' && !isTyping(e.target)) {
-			e.preventDefault();
-			actions.togglePlay();
-		}
-		return;
-	}
+	if (app.tab !== 'notate' && app.tab !== 'tab') return;
 	if (isTyping(e.target) || app.box) return;
-	// While recording or previewing a take the score on screen isn't the one the keys would edit.
-	if (app.recording || app.render) {
-		if (e.code === 'Space') {
-			e.preventDefault();
-			actions.togglePlay();
-		}
-		return;
-	}
+	// While previewing a take the score on screen isn't the one the keys would edit.
+	if (app.render) return;
 	const ed = editor();
 	const mod = isMac ? e.metaKey : e.ctrlKey;
 	const view = app.tab;
@@ -267,10 +264,6 @@ function editKey(e: KeyboardEvent) {
 		case 'NumpadDivide':
 			handled();
 			ed.beam(e.shiftKey ? 'join' : 'break');
-			return;
-		case 'Space':
-			handled();
-			actions.togglePlay();
 			return;
 		case 'Escape':
 			if (ed.clearRange()) handled();

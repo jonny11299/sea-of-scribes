@@ -51,9 +51,10 @@
 		if (app.saving) noteText = NOTES[app.saving];
 	});
 
-	// On the Record tab the transport plays and records the arrangement (its own playhead), not the score.
-	const arr = $derived(app.tab === 'record');
-	const recording = $derived(arr ? arrangement.rec.recording : app.recording);
+	// One transport (actions.ts): it shows and stops whatever is playing, from any tab. With nothing playing, Play
+	// starts the arrangement on the Record tab and the score elsewhere.
+	const arr = $derived(actions.arrangementRunning() || (!app.playing && app.tab === 'record'));
+	const recording = $derived(arrangement.rec.recording);
 
 	// Values at the selected measure.
 	const at = $derived.by(() => {
@@ -71,15 +72,16 @@
 
 	/**
 	 * The bar's layout, picked by measuring (not fixed breakpoints: text size, the font and the song's name all change the
-	 * widths). The transport is always centred. Widest first:
-	 * - one: tabs | transport | project, on one row, the side columns equal so the transport is centred;
-	 * - two: the transport alone on the top row, the tabs and the project on the row below;
-	 * - three: the transport, the tabs, the project, a row each.
-	 * In two and three, New, Open, Save and Save As fold into a File menu when the row is too narrow for them.
+	 * widths). The transport always has the bottom row to itself, centred, and the song's name is centred above it (on
+	 * the same middle line). Widest first:
+	 * - two: the tabs, the name and the file buttons on one row, the transport below;
+	 * - three: the tabs with the file buttons at the right end of their row, then the name, then the transport;
+	 * - four: the tabs, the name, the file buttons and the transport, a row each.
+	 * New, Open, Save and Save As fold into a File menu when their row is too narrow for them.
 	 * Each group keeps its natural width in every layout, and the folded-away buttons stay laid out (hidden), so every
 	 * width can be measured whichever layout is showing.
 	 */
-	type Layout = 'one' | 'two' | 'three';
+	type Layout = 'two' | 'three' | 'four';
 	let bar = $state<HTMLElement>();
 	let layout = $state<Layout>('two');
 	let folded = $state(false);
@@ -94,15 +96,21 @@
 		const room = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 0.5;
 		const g = parseFloat(cs.columnGap) || 0;
 		const tabs = q('.tabs');
-		const transport = q('.transport');
-		const project = (fold: boolean) =>
-			q('.title .name') + q('.save-note') + gap('.project') + (fold ? q('.file-menu') : q('.file-buttons')) + gap('.file') + q('.export');
+		const name = q('.title .name');
+		const file = (fold: boolean) => (fold ? q('.file-menu') : q('.file-buttons')) + gap('.file') + q('.export');
+		// The name sits in the middle column; the save note hangs off its right into the right-hand column, which also
+		// holds the file buttons. The side columns are equal, so each must take the wider of its two sides.
+		const fits = (fold: boolean, withTabs: boolean) => {
+			const side = Math.max(withTabs ? tabs : 0, q('.save-note') + g + file(fold));
+			return 2 * side + name + 2 * g <= room;
+		};
+		const beside = (fold: boolean) => tabs + g + file(fold) <= room;
 		const choices: [Layout, boolean, boolean][] = [
-			['one', false, 2 * Math.max(tabs, project(false)) + transport + 2 * g <= room],
-			['two', false, tabs + g + project(false) <= room],
-			['two', true, tabs + g + project(true) <= room],
-			['three', false, project(false) <= room],
-			['three', true, true]
+			['two', false, fits(false, true)],
+			['two', true, fits(true, true)],
+			['three', false, beside(false)],
+			['three', true, beside(true)],
+			['four', file(false) > room, true]
 		];
 		const [l, f] = choices.find((c) => c[2])!;
 		layout = l;
@@ -147,53 +155,9 @@
 		{/each}
 	</nav>
 
-	<div class="transport" aria-label="Transport">
-		<label class="field" title="Tempo from the selected measure on">
-			<span class="mute">BPM</span>
-			<input
-				type="number"
-				min="10"
-				max="999"
-				bind:value={bpmText}
-				onchange={commitBpm}
-				onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-			/>
-		</label>
-		<button class="meter" title="Meter and grouping from the selected measure (T)" onclick={() => (app.box = { kind: 'meter', initial: '' })}>
-			<span class="sig">{at.time}</span>
-			<span class="mute">{at.group}</span>
-		</button>
-		<button
-			class="rec"
-			class:armed={recording}
-			aria-pressed={!!recording}
-			title={arr ? 'Record MIDI into the armed lane from the playhead' : 'Record from the selected measure'}
-			onclick={arr ? arrangement.record : actions.toggleRecord}
-		>
-			<!-- As wide as its longest label always, so recording never changes the bar's layout. -->
-			<span class="rec-label"
-				><span>● {recording === 'count-in' ? 'Count-in' : recording ? 'Recording' : 'Record'}</span><span class="sizer" aria-hidden="true">● Recording</span></span
-			>
-		</button>
-		<button
-			aria-pressed={arr ? arrangement.rec.playing && !recording : app.playing}
-			title={arr ? 'Play the arrangement from the playhead / stop (Space)' : 'Play from the selected note / stop (Space)'}
-			onclick={arr ? arrangement.togglePlay : actions.togglePlay}
-			disabled={!arr && !app.playerReady && !app.recording}
-		>
-			▶ Play
-		</button>
-		<button title="Stop" onclick={arr ? arrangement.stop : actions.stop}>■ Stop</button>
-		<label class="field" title="Metronome">
-			<input type="checkbox" bind:checked={app.settings.metronome} />
-			<span>Click</span>
-		</label>
-	</div>
-
-	<!-- The name and the file buttons are one block: they wrap together. -->
+	<!-- The name and the file buttons: grid items of the bar (the block is only for reading the markup). -->
 	<div class="project">
 		<div class="title">
-			<div class="title-inner">
 				{#if naming}
 					<input
 						class="name styled"
@@ -226,7 +190,6 @@
 				<span class="save-note {app.saving ?? ''}" role="status" aria-live="polite">
 					{noteText}
 				</span>
-			</div>
 		</div>
 
 		<div class="file">
@@ -291,6 +254,48 @@
 			</div>
 		</div>
 	</div>
+	<div class="transport" aria-label="Transport">
+		<label class="field" title="Tempo from the selected measure on">
+			<span class="mute">BPM</span>
+			<input
+				type="number"
+				min="10"
+				max="999"
+				bind:value={bpmText}
+				onchange={commitBpm}
+				onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+			/>
+		</label>
+		<button class="meter" title="Meter and grouping from the selected measure (T)" onclick={() => (app.box = { kind: 'meter', initial: '' })}>
+			<span class="sig">{at.time}</span>
+			<span class="mute">{at.group}</span>
+		</button>
+		<button
+			class="rec"
+			class:armed={recording}
+			aria-pressed={!!recording}
+			title={app.tab === 'record' ? 'Record MIDI into the armed lane from the playhead' : 'Record on the Record tab, from the selected measure'}
+			onclick={actions.toggleRecord}
+		>
+			<!-- As wide as its longest label always, so recording never changes the bar's layout. -->
+			<span class="rec-label"
+				><span>● {recording === 'count-in' ? 'Count-in' : recording ? 'Recording' : 'Record'}</span><span class="sizer" aria-hidden="true">● Recording</span></span
+			>
+		</button>
+		<button
+			aria-pressed={arr ? arrangement.rec.playing && !recording : app.playing}
+			title={arr ? 'Play the arrangement from the playhead / stop (Space)' : 'Play from the selected note / stop (Space)'}
+			onclick={actions.togglePlay}
+			disabled={!arr && !app.playerReady}
+		>
+			▶ Play
+		</button>
+		<button title="Stop" onclick={actions.stop}>■ Stop</button>
+		<label class="field" title="Metronome">
+			<input type="checkbox" bind:checked={app.settings.metronome} />
+			<span>Click</span>
+		</label>
+	</div>
 </div>
 
 <style>
@@ -309,57 +314,65 @@
 		/* Rows sit half as far apart as the groups in a row. */
 		row-gap: calc(var(--space-s) / 2);
 	}
-	/* The layouts (picked in the script by measuring). The tabs and the transport keep their natural width; the project
-	   takes the rest of its row, its name centred in the room left of the file buttons. */
-	.bar[data-layout='one'] {
+	/* The layouts (picked in the script by measuring). Three columns, the side ones equal, so the middle one (the
+	   song's name) is centred on the same line as the transport, which spans the bottom row. */
+	.bar {
 		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	}
-	.bar[data-layout='two'] {
-		grid-template-columns: auto minmax(0, 1fr);
+	.project {
+		display: contents;
 	}
-	.bar[data-layout='three'] {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.bar:not([data-layout='one']) .transport {
+	.tabs {
 		grid-row: 1;
+		grid-column: 1;
+		justify-self: start;
+	}
+	.title {
+		grid-row: 1;
+		grid-column: 2;
+	}
+	.file {
+		grid-row: 1;
+		grid-column: 3;
+		justify-self: end;
+	}
+	.transport {
+		grid-row: 2;
+		grid-column: 1 / -1;
+		justify-self: center;
+	}
+	/* Three: the tabs and the file buttons share the first row across the whole bar (the fit check keeps them apart),
+	   the name has the second to itself. */
+	.bar[data-layout='three'] .tabs,
+	.bar[data-layout='three'] .file,
+	.bar[data-layout='four'] .tabs {
 		grid-column: 1 / -1;
 	}
-	.bar:not([data-layout='one']) .tabs,
-	.bar:not([data-layout='one']) .project {
+	.bar[data-layout='three'] .title,
+	.bar[data-layout='four'] .title {
 		grid-row: 2;
 	}
-	.bar[data-layout='three'] .project {
+	.bar[data-layout='three'] .transport {
 		grid-row: 3;
+	}
+	.bar[data-layout='four'] .file {
+		grid-row: 3;
+		grid-column: 1 / -1;
+		justify-self: center;
+	}
+	.bar[data-layout='four'] .transport {
+		grid-row: 4;
 	}
 	.tabs,
 	.transport {
 		width: max-content;
 	}
-	.tabs {
-		justify-self: start;
-	}
-	.transport {
-		justify-self: center;
-	}
-	.project {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s);
-		min-width: 0;
-	}
-	/* Three columns: the name in the middle, the save note to its right. The side columns stay equal while there
-	   is room, so the name is centred; only when it's tight does the note's column push it left. */
+	/* The name alone sets the middle column; the save note hangs off its right, so saving never moves it. */
 	.title {
-		flex: 1 1 auto;
-		display: grid;
-		grid-template-columns: 1fr auto 1fr;
-		align-items: center;
-	}
-	.title-inner {
-		display: contents;
-	}
-	.title .name {
-		grid-column: 2;
+		position: relative;
+		display: flex;
+		justify-content: center;
+		min-width: 0;
 	}
 	.tabs {
 		display: flex;
@@ -598,8 +611,10 @@
 	/* Beside the name: Saving…, then Saved (or Not saved, with the reason in the status bar). */
 	/* Its room is kept whether it shows or not, so saving never changes the bar's layout (no jump to a new row). */
 	.save-note {
-		grid-column: 3;
-		justify-self: start;
+		position: absolute;
+		left: 100%;
+		top: 50%;
+		translate: 0 -50%;
 		min-width: 4.6em;
 		padding-left: 0.3em;
 		white-space: nowrap;

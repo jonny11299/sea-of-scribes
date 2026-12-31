@@ -419,7 +419,7 @@
 
 	/** What the mouse is over, and whether a click there places a note (past the end, or on a rest). */
 	function targetAt(e: MouseEvent): { t: ClickTarget; places: boolean; measure: number; adds: boolean } | null {
-		if (app.previewOn || app.recording || !api || !result) return null;
+		if (app.previewOn || !api || !result) return null;
 		const lookup = api.renderer.boundsLookup;
 		if (!lookup) return null;
 		const box = host.getBoundingClientRect();

@@ -1,13 +1,16 @@
 /**
  * A MIDI file dropped on the Record tab becomes a take (and a clip of it). A file can carry its own tempo and
- * meter; three ways to treat them, after Ableton's Arrangement import (which asks whether to take the file's tempo
- * and time signature, and otherwise keeps the notes' beats at the Set's tempo):
+ * meter; the Record tab asks what to do with them, after Ableton's Arrangement import (which asks whether to take the
+ * file's tempo and time signature, and otherwise keeps the notes' beats at the Set's tempo):
  *
- * - **file**: the song takes on the file's meters and tempos from the measure it is dropped on, and the notes keep
- *   their beats (which now land where the file had them, in time too);
- * - **song**: the notes keep their beats, played at the song's tempo (the file's tempo is ignored);
- * - **exact**: the notes keep their time in seconds from the file's own tempo, wherever that falls in the song's
- *   beats (as a recording would).
+ * - **everywhere**: the whole song takes the file's opening tempo, and from the measure the file is dropped on its
+ *   meters and tempo changes too; the notes keep their beats (which now land where the file had them, in time too);
+ * - **here**: the same, but only from the measure it is dropped on;
+ * - **no**: the song keeps its tempo; the notes keep their beats, played at the song's tempo.
+ *
+ * Underneath, a take is placed by beats (`song`) or by seconds through the file's tempo map (`exact`, as a recording
+ * would be). A take by beats keeps the file's opening tempo as its own, so a clip's Native BPM can stretch it from
+ * there.
  *
  * The notes are stored exactly: the take's tuning is `drums` (every string open at MIDI 0), so a note's fret is its
  * MIDI number; writing to the score fingers them for the instrument.
@@ -18,7 +21,7 @@ import type { Take, TakeNote } from './take';
 import { midiBpmAt, midiSeconds, type MidiFile } from './midifile';
 import { bpmAt, qToSec, secToQ, type Timeline } from './timeline';
 
-export type ImportTiming = 'file' | 'song' | 'exact';
+export type ImportTiming = 'everywhere' | 'here' | 'no';
 
 const lastTick = (f: MidiFile) => f.notes.reduce((m, n) => Math.max(m, n.tick + n.ticks), 0);
 
@@ -42,7 +45,8 @@ export function fileMeasures(f: MidiFile): { time: TimeSig; bpm: number; tempos:
 
 /** The file's notes as a take placed at song quarter `at`, timed the `song` or `exact` way (see above). */
 export function takeFromMidi(f: MidiFile, o: { id: string; name: string; timing: 'song' | 'exact'; tl: Timeline; at: number }): Take {
-	const bpm = bpmAt(o.tl, o.at);
+	// By beats, the take's tempo is the file's own (what Native BPM starts from); by seconds, the song's there.
+	const bpm = o.timing === 'song' ? Math.round(midiBpmAt(f, 0) * 100) / 100 : bpmAt(o.tl, o.at);
 	const base = qToSec(o.tl, o.at);
 	const place = (tick: number) => (o.timing === 'song' ? tick / f.ppq : secToQ(o.tl, base + midiSeconds(f, tick)) - o.at);
 	const notes: TakeNote[] = f.notes.map((n, i) => {

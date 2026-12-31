@@ -32,8 +32,9 @@
 	}
 </script>
 
-<section class="panel">
-	<h2>Velocity</h2>
+<!-- Part of the Render panel: where accents are decided, previewed live in the score. -->
+<fieldset class="panel">
+	<legend>Velocity</legend>
 	<svg viewBox="0 0 {W} {H}" class="graph" role="img" aria-label="Velocity curve">
 		<rect x="0" y="0" width={W} height={H} class="frame" />
 		<line x1="0" x2={W} y1={thresholdY} y2={thresholdY} class="threshold" />
@@ -53,13 +54,16 @@
 	<label class="row"><span>Curve {v.curve.toFixed(2)}</span><input type="range" min="-1" max="1" step="0.05" bind:value={app.settings.velocity.curve} onchange={saveSettings} /></label>
 	<button onclick={reset}>Reset</button>
 	<p class="mute">Hammer-ons and pull-offs are never accented: in Synth Mode they reuse the last strum's velocity.</p>
-</section>
+</fieldset>
 
 <style>
 	.panel {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2xs);
+		margin: 0;
+		padding: var(--space-2xs);
+		border: var(--hair) solid var(--border);
 	}
 	.graph {
 		width: 100%;

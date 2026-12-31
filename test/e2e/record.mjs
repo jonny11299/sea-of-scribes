@@ -6,7 +6,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 860 } });
 const problems = [];
 page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
@@ -71,12 +71,16 @@ const check = async (name, fn) => {
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/r-${name.replace(/\W+/g, '-')}.png` });
 	console.log('ok  ', name);
 };
+/** Records from Notate or Tab: Record goes to the Record tab; then Write to score opens Render take on Notate. */
 const record = async (notes, bpm) => {
 	const done = page.evaluate(([n, b]) => window.mustang.play(n, b, 1), [notes, bpm]);
 	await page.getByRole('button', { name: '● Record' }).click();
 	await done;
 	await button('■ Stop');
+	await button('Write to score…');
 };
+/** The newest clip's take on the Record tab. */
+const lastTake = () => page.evaluate(() => window.sos.record.takeOf(window.sos.record.rec.arrangement.clips.at(-1)));
 
 try {
 	await check('a guitar plugged in after launch is picked up; step entry writes notes and chords', async () => {
@@ -102,19 +106,26 @@ try {
 		// the same note strummed twice at one velocity is not a hammer-on
 		[4, 0.45, 1, 3, 115], [4.5, 0.45, 1, 3, 115]
 	];
-	await check('records in time with the click; score waits; editing keys are ignored', async () => {
+	await check('Record on Notate records on the Record tab, in time with the click; the score waits; editing keys are ignored', async () => {
 		const done = page.evaluate(([n]) => window.mustang.play(n, 120, 1), [riff]);
 		await page.getByRole('button', { name: '● Record' }).click();
+		assert.equal(await page.evaluate(() => window.sos.app.tab), 'record');
 		await page.keyboard.press('a');
 		await done;
 		assert.deepEqual(await shape(), ['']);
 		await button('■ Stop');
-		const worst = await page.evaluate((riff) => {
-			const t = window.sos.app.render.take;
-			return Math.max(...t.notes.map((n, i) => Math.abs(n.beat - riff[i][0]) * 500));
-		}, riff);
+		const take = await lastTake();
+		const worst = Math.max(...take.notes.map((n, i) => Math.abs(n.beat - riff[i][0]) * 500));
 		console.log(`       worst timing error ${worst.toFixed(2)} ms`);
 		assert.ok(worst < 10, `${worst} ms`);
+		assert.equal(take.notes.length, riff.length, 'every note, the first on the downbeat too');
+		assert.deepEqual(
+			take.notes.map((n) => !!n.legato),
+			riff.map((_, i) => i === 9 || i === 10),
+			'the hammer-on and pull-off, not the repeated strum'
+		);
+		await button('Write to score…');
+		assert.equal(await page.evaluate(() => window.sos.app.tab), 'notate');
 	});
 	await check('render panel previews live and commits triplets, chord, H/P and accents', async () => {
 		await grid('1/8 triplet').check();
@@ -169,7 +180,9 @@ try {
 		const names = await page.evaluate(() => Object.keys(window.saved));
 		assert.ok(names.includes('score.xml'));
 		assert.ok(names.includes('synth.json'), 'the song keeps its sound');
-		assert.equal(names.length, 5, names.join());
+		assert.ok(names.includes('arrangement.xml'), 'the Record tab keeps its clips');
+		// Three recordings, and the take each wrote to the score (for Re-render).
+		assert.equal(names.filter((n) => /^\d{4}-.*\.xml$/.test(n)).length, 6, names.join());
 	});
 	await check('MIDI logger and calibration', async () => {
 		await button('Settings');

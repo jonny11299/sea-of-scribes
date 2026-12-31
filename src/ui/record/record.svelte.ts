@@ -1,6 +1,7 @@
 /**
  * The Record tab's live state: the arrangement (clips of takes, lanes, the audio lane), what's selected, the
- * playhead, zoom and grid, its own undo, and its own playback and recording (separate from the score's transport).
+ * playhead, zoom and grid, its own undo, and its own playback and recording (the score plays through alphaTab; the
+ * top bar's transport drives whichever one is running, see actions.ts).
  * Takes live in the shared `takes` map and are saved as takes/<id>.xml; the arrangement as arrangement.xml.
  */
 import { app, editor, say, takes } from '../state.svelte';
@@ -10,12 +11,15 @@ import { peaks } from '../../audio/aiff';
 import { engineForTrack } from '../synth/synth.svelte';
 import { onNote, mapMustang, type NoteMsg } from '../midi';
 import { clickAt, ctxTimeFor } from '../recorder';
+import { clickPattern, type ClickLevel } from '../../engine/click';
+import { toNumber } from '../../engine/fraction';
+import type { ResolvedMeasure } from '../../engine/meter';
 import type { Engine } from '../../audio/engine';
 import { type Take, type TakeNote, takeId } from '../../engine/take';
 import { trackTuning } from '../../engine/model';
 import { openStrings, findPreset, DEFAULT_TUNING, type TuningDef } from '../../engine/tunings';
 import { fingerChord } from '../../engine/fingering';
-import { timeline, qToSec, secToQ, bpmAt, measureAt, beatsOf, type Timeline } from '../../engine/timeline';
+import { timeline, qToSec, secToQ, bpmAt, measureAt, type Timeline, type TimelineMeasure } from '../../engine/timeline';
 import { readMidiFile, hasTiming, midiBpmAt, type MidiFile } from '../../engine/midifile';
 import { fileMeasures, takeFromMidi, type ImportTiming } from '../../engine/midiImport';
 import {
@@ -24,6 +28,8 @@ import {
 	clipNotes,
 	splitClip,
 	duplicateClip,
+	copyClip,
+	setNative,
 	emptyArrangement,
 	laneOf,
 	readArrangement,
@@ -68,12 +74,18 @@ export const rec = $state({
 	pxPerQ: 28,
 	follow: true,
 	grid: { mode: 'adaptive' as GridMode, adaptive: 'narrow' as Adaptive, fixed: 1, triplet: false },
+	/** The lane last clicked: where Paste puts a clip. */
+	lane: null as string | null,
+	/** A clip has been copied (Paste is possible). */
+	copied: false,
 	/** The lane recording goes into (an instrument id); null: the instrument being edited. */
 	armed: null as string | null,
 	playing: false,
 	recording: false as false | 'count-in' | 'recording',
 	/** A MIDI file waiting for the tempo question. */
 	importing: null as null | { name: string; file: MidiFile; lane: string; at: number; fileBpm: number; songBpm: number },
+	/** The score's playback position (song quarters) while alphaTab plays it, so the Record tab can show it. */
+	scoreAt: null as number | null,
 	/** The audio lane's waveform. */
 	audioPeaks: [] as { min: number; max: number }[],
 	audioSeconds: 0,
@@ -175,10 +187,13 @@ export function redo() {
 const selectedClip = () => rec.arrangement.clips.find((c) => c.id === rec.selected) ?? null;
 
 /** Cuts the selected clip at the playhead. */
-export function splitSelected() {
-	const c = selectedClip();
-	const parts = c && splitClip(c, rec.playhead);
-	if (!c || !parts) return say(c ? 'Put the playhead inside the clip to cut it there' : 'Select a clip to cut');
+export const splitSelected = () => splitAt(rec.selected, rec.playhead);
+
+/** Cuts a clip in two at song position `q`; the second part is selected. */
+export function splitAt(id: string | null, q: number) {
+	const c = rec.arrangement.clips.find((x) => x.id === id);
+	const parts = c && splitClip(c, q);
+	if (!c || !parts) return say(c ? 'Put the playhead inside the clip to cut it there' : 'Select a clip to split');
 	change((a) => a.clips.splice(a.clips.indexOf(a.clips.find((x) => x.id === c.id)!), 1, ...parts));
 	rec.selected = parts[1].id;
 }
@@ -196,6 +211,44 @@ export function deleteSelected() {
 	if (!id) return;
 	change((a) => (a.clips = a.clips.filter((c) => c.id !== id)));
 	rec.selected = null;
+}
+
+// A copied clip, for Paste (the take it plays is shared, not copied).
+let clipboard: Clip | null = null;
+
+export function copySelected() {
+	const c = selectedClip();
+	if (!c) return say('Select a clip to copy');
+	clipboard = { ...c };
+	rec.copied = true;
+}
+
+export function cutSelected() {
+	if (!selectedClip()) return say('Select a clip to cut');
+	copySelected();
+	deleteSelected();
+}
+
+/** Pastes the copied clip at the playhead, in the lane last clicked (or its own); the playhead moves to its end. */
+export function paste() {
+	if (!clipboard) return say('Copy a clip first');
+	const lane = rec.lane && editor().score.tracks.some((t) => t.id === rec.lane) ? rec.lane : clipboard.lane;
+	const c = copyClip(clipboard, rec.playhead, lane);
+	change((a) => a.clips.push(c));
+	rec.selected = c.id;
+	rec.playhead = clipEnd(c);
+	if (!rec.playing) rec.position = rec.playhead;
+}
+
+/** The selected clip's Native BPM (null clears it). */
+export function setClipNative(id: string, native: number | null) {
+	const c = rec.arrangement.clips.find((x) => x.id === id);
+	const t = c && takeOf(c);
+	if (!c || !t) return;
+	change((a) => {
+		const i = a.clips.findIndex((x) => x.id === id);
+		if (i >= 0) a.clips[i] = setNative(a.clips[i], t, native);
+	});
 }
 
 export function setLane(id: string, s: Partial<{ offsetMs: number; mute: boolean }>) {
@@ -250,7 +303,7 @@ export async function importMidi(file: File, lane: string, at: number) {
 	})();
 	if (hasTiming(f) && (Math.abs(fileBpm - songBpm) > 0.01 || f.tempos.length > 1 || f.meters.length > 1 || meterDiffers))
 		rec.importing = { name, file: f, lane, at, fileBpm, songBpm };
-	else finishImport('song', { name, file: f, lane, at, fileBpm, songBpm });
+	else finishImport('no', { name, file: f, lane, at, fileBpm, songBpm });
 }
 
 /** The answer to the tempo question (see midiImport.ts); null cancels. */
@@ -258,21 +311,24 @@ export function finishImport(timing: ImportTiming | null, job = rec.importing) {
 	rec.importing = null;
 	if (!job || !timing) return;
 	let at = job.at;
-	if (timing === 'file') {
-		// The song takes the file's meters and tempos from the measure it was dropped on (the clip starts there).
+	if (timing !== 'no') {
+		// The song takes the file's meters and tempos from the measure it was dropped on (the clip starts there), and
+		// with "everywhere" its opening tempo before that too.
 		const m = measureAt(songTimeline(), at);
 		at = m.q;
-		editor().applyTiming(m.index, fileMeasures(job.file));
+		editor().applyTiming(m.index, fileMeasures(job.file), timing === 'everywhere');
 		tlCache = null;
 	}
-	const take = takeFromMidi(job.file, { id: takeId(), name: job.name, timing: timing === 'exact' ? 'exact' : 'song', tl: songTimeline(), at });
+	const take = takeFromMidi(job.file, { id: takeId(), name: job.name, timing: 'song', tl: songTimeline(), at });
 	// Ids are by the second: two files dropped together need two.
 	while (takes.has(take.id)) take.id += 'b';
 	takes.set(take.id, { take, saved: false });
 	const clip = clipFor(take, job.lane, at);
 	change((a) => a.clips.push(clip));
 	rec.selected = clip.id;
-	say(`${job.name}: ${take.notes.length} notes${timing === 'file' ? ', the song now has its tempo and meter' : timing === 'exact' ? ', at its own timing' : ', at the song\u2019s tempo'}`);
+	say(
+		`${job.name}: ${take.notes.length} notes${timing === 'everywhere' ? ', the whole song now has its tempo' : timing === 'here' ? `, the song has its tempo from bar ${measureAt(songTimeline(), at).index + 1}` : ', at the song\u2019s tempo'}`
+	);
 }
 
 // ---- the audio lane ----
@@ -325,7 +381,7 @@ export async function loadArrangement(text?: string, sounds: { name: string; byt
 	stop();
 	undoStack.length = 0;
 	redoStack.length = 0;
-	Object.assign(rec, { selected: null, playhead: 0, position: 0, armed: null, importing: null, audioPeaks: [], audioSeconds: 0 });
+	Object.assign(rec, { selected: null, playhead: 0, position: 0, armed: null, lane: null, importing: null, audioPeaks: [], audioSeconds: 0 });
 	audioBuffer = null;
 	audioFile = null;
 	tlCache = null;
@@ -354,7 +410,7 @@ interface Run {
 	frame: number;
 	events: { time: number; on: boolean; engine: Engine; pitch: number; vel: number }[];
 	next: number;
-	clicks: { time: number; bar: boolean }[];
+	clicks: { time: number; level: ClickLevel }[];
 	nextClick: number;
 	engines: Set<Engine>;
 	source: AudioBufferSourceNode | null;
@@ -380,15 +436,19 @@ function noteEvents(tl: Timeline, startSec: number, except?: string) {
 	return out.sort((a, b) => a.time - b.time || Number(a.on) - Number(b.on));
 }
 
-/** Clicks from `fromSec` to `toSec`: the song's pulses, the first of each measure marked. */
+/** A measure's clicks, in quarters from its start: the bar, each group's start (when accented), the pulses. */
+const measureClicks = (m: { time: TimelineMeasure['time']; group: number[] }) =>
+	clickPattern({ time: m.time, group: m.group } as ResolvedMeasure, app.settings.accentGroups).map((c) => ({ q: toNumber(c.at) * 4, level: c.level }));
+
+/** Clicks from `fromSec` to `toSec`: the song's pulses, each measure's first and (accented) each group's marked. */
 function clickTimes(tl: Timeline, fromSec: number, toSec: number) {
 	const out: Run['clicks'] = [];
 	for (const m of tl.measures) {
 		if (m.sec > toSec) break;
-		beatsOf(m).forEach((q, i) => {
-			const t = qToSec(tl, q);
-			if (t >= fromSec - 1e-6 && t <= toSec) out.push({ time: t, bar: i === 0 });
-		});
+		for (const c of measureClicks(m)) {
+			const t = qToSec(tl, m.q + c.q);
+			if (t >= fromSec - 1e-6 && t <= toSec) out.push({ time: t, level: c.level });
+		}
 	}
 	return out;
 }
@@ -417,7 +477,7 @@ function start(countIn = 0, except?: string) {
 		endSec
 	};
 	// Count-in clicks: always heard, the song's meter at the playhead.
-	for (let i = 0; i < countIn; i++) beatsOf({ ...m, q: 0 }).forEach((q, k) => clickAt(t0 - preRoll + (i * m.len + q) * (60 / bpmAt(tl, m.q)), k === 0 ? 'bar' : 'pulse', app.settings.metronomeVolume));
+	for (let i = 0; i < countIn; i++) for (const c of measureClicks(m)) clickAt(t0 - preRoll + (i * m.len + c.q) * (60 / bpmAt(tl, m.q)), c.level, app.settings.metronomeVolume);
 	const a = rec.arrangement.audio;
 	if (a && audioBuffer && !a.mute) {
 		const into = startSec - a.offset;
@@ -439,7 +499,7 @@ function start(countIn = 0, except?: string) {
 		}
 		while (r.nextClick < r.clicks.length && at(r.clicks[r.nextClick].time) < horizon) {
 			const k = r.clicks[r.nextClick++];
-			if (app.settings.metronome) clickAt(at(k.time), k.bar ? 'bar' : 'pulse', app.settings.metronomeVolume);
+			if (app.settings.metronome) clickAt(at(k.time), k.level, app.settings.metronomeVolume);
 		}
 		if (ctx.currentTime - r.t0 + r.startSec > r.endSec) stop();
 	};
@@ -488,12 +548,13 @@ export const togglePlay = () => (rec.playing ? stop() : play());
 /** The lane recording goes into: the armed one, or the instrument being edited. */
 export const armedLane = () => (rec.armed && editor().score.tracks.some((t) => t.id === rec.armed) ? rec.armed : editor().track.id);
 
+type RecNote = TakeNote & { pitch: number; mapped: boolean; channel: number };
 interface Rec {
 	lane: string;
 	run: Run;
 	startQ: number;
-	notes: (TakeNote & { pitch: number; mapped: boolean; channel: number })[];
-	open: Map<number, TakeNote & { pitch: number; mapped: boolean; channel: number }>;
+	notes: RecNote[];
+	open: Map<number, RecNote>;
 	unsub: () => void;
 }
 let taking: Rec | null = null;
@@ -507,20 +568,33 @@ export function record() {
 	const startQ = rec.playhead;
 	const notes: Rec['notes'] = [];
 	const open: Rec['open'] = new Map();
+	// A Mustang's last strum on each string, for hammer-ons and pull-offs.
+	const lastVel = new Map<number, { vel: number; t: number; fret: number }>();
+	const close = (key: number, sec: number) => {
+		const n = open.get(key);
+		if (n) n.off = Math.max(n.on, sec);
+		open.delete(key);
+	};
 	const unsub = onNote((m: NoteMsg) => {
 		if (!taking) return;
+		// A note a little ahead of the first downbeat (up to an 8th) is on it; anything earlier was the count-in.
 		const sec = r.startSec + ctxTimeFor(m.t) - r.t0;
-		if (sec < r.startSec) return; // played during the count-in
-		const beat = secToQ(tl, sec) - startQ;
-		const onSec = sec - r.startSec;
-		const done = open.get(m.note);
-		if (done) {
-			done.off = Math.max(done.on, onSec);
-			open.delete(m.note);
-		}
+		if (m.on && sec < r.startSec - 30 / bpmAt(tl, startQ)) return;
+		const beat = Math.max(0, secToQ(tl, Math.max(sec, r.startSec)) - startQ);
+		const onSec = Math.max(0, sec - r.startSec);
+		close(m.note, onSec);
 		if (!m.on) return;
 		const pos = mapMustang(m.channel, m.note, app.settings.mustangOpen);
-		const n = { on: onSec, off: onSec, beat, str: pos?.str ?? 1, fret: pos?.fret ?? m.note, vel: m.vel, pitch: m.note, mapped: !!pos, channel: m.channel };
+		const n: RecNote = { on: onSec, off: onSec, beat, str: pos?.str ?? 1, fret: pos?.fret ?? m.note, vel: m.vel, pitch: m.note, mapped: !!pos, channel: m.channel };
+		if (pos) {
+			// A string sounds one note at a time: a new one ends the last.
+			for (const [key, o] of open) if (o.mapped && o.str === pos.str) close(key, onSec);
+			// Synth Mode hammer-ons / pull-offs reuse the last strum's velocity (see DECISIONS.md); a repeat of the same
+			// fret must have been picked again.
+			const last = lastVel.get(pos.str);
+			if (last && last.vel === m.vel && last.fret !== pos.fret && m.t - last.t <= app.settings.legatoWindowMs) n.legato = true;
+			lastVel.set(pos.str, { vel: m.vel, t: m.t, fret: pos.fret });
+		}
 		notes.push(n);
 		open.set(m.note, n);
 	});
@@ -543,8 +617,10 @@ function stopRecording(): void {
 	const tl = songTimeline();
 	const track = editor().score.tracks.find((x) => x.id === t.lane);
 	// A Mustang tells the string and fret played (a channel per string): keep them. Anything else (a keyboard sends
-	// on one channel) keeps the exact pitch, fret = MIDI number.
-	const mapped = t.notes.every((n) => n.mapped) && new Set(t.notes.map((n) => n.channel)).size > 1 && track;
+	// on one channel, usually the first) keeps the exact pitch, fret = MIDI number. A phrase on one string of a Mustang
+	// is one channel too, but not the first unless it is all on the top string.
+	const channels = new Set(t.notes.map((n) => n.channel));
+	const mapped = t.notes.every((n) => n.mapped) && (channels.size > 1 || !channels.has(1)) && track;
 	const bpm = bpmAt(tl, t.startQ);
 	const take: Take = {
 		id: takeId(),
@@ -553,7 +629,15 @@ function stopRecording(): void {
 		tuning: mapped ? trackTuning(editor().score, track).id : 'drums',
 		measure: measureAt(tl, t.startQ).index,
 		meters: [],
-		notes: t.notes.map((n, i) => ({ on: n.on, off: n.off, beat: n.beat, str: mapped ? n.str : (i % 6) + 1, fret: mapped ? n.fret : n.pitch, vel: n.vel }))
+		notes: t.notes.map((n, i) => ({
+			on: n.on,
+			off: n.off,
+			beat: n.beat,
+			str: mapped ? n.str : (i % 6) + 1,
+			fret: mapped ? n.fret : n.pitch,
+			vel: n.vel,
+			...(mapped && n.legato ? { legato: true } : {})
+		}))
 	};
 	while (takes.has(take.id)) take.id += 'b';
 	takes.set(take.id, { take, saved: false });
@@ -601,19 +685,22 @@ export function writeToScore(id = rec.selected) {
 	const bpm = bpmAt(tl, first.q);
 	const tuning = trackTuning(ed.score, ed.score.tracks[part]);
 	const strings = openStrings(tuning).length - 1;
-	// Notes struck together (within the chord window) are fingered as one chord.
+	const toNote = (n: (typeof placed)[number], str: number, fret: number): TakeNote => {
+		const beat = n.q - first.q;
+		return { on: (beat * 60) / bpm, off: ((beat + n.len) * 60) / bpm, beat, str, fret, vel: n.vel, ...(n.note.legato ? { legato: true } : {}) };
+	};
 	placed.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
 	const notes: TakeNote[] = [];
-	for (let i = 0; i < placed.length; ) {
+	// Played on a Mustang in this instrument's tuning: the strings and frets played (and hammer-ons) are kept.
+	const keep = take.tuning === tuning.id && take.tuning !== 'drums';
+	if (keep) for (const n of placed) notes.push(toNote(n, n.note.str, n.note.fret));
+	// Otherwise notes struck together (within the chord window) are fingered as one chord.
+	for (let i = 0; !keep && i < placed.length; ) {
 		let j = i + 1;
 		while (j < placed.length && ((placed[j].q - placed[i].q) * 60000) / bpm <= app.settings.chordWindowMs) j++;
 		const group = placed.slice(i, j).filter((n, k, all) => all.findIndex((x) => x.pitch === n.pitch) === k).slice(0, strings);
 		const f = fingerChord(group.map((n) => n.pitch), tuning, [], app.settings.maxFret) ?? [];
-		group.forEach((n, k) => {
-			if (!f[k]) return;
-			const beat = n.q - first.q;
-			notes.push({ on: (beat * 60) / bpm, off: ((beat + n.len) * 60) / bpm, beat, str: f[k].str, fret: f[k].fret, vel: n.vel });
-		});
+		group.forEach((n, k) => f[k] && notes.push(toNote(n, f[k].str, f[k].fret)));
 		i = j;
 	}
 	const last = Math.max(...placed.map((n) => n.q + n.len));
@@ -629,9 +716,11 @@ export function writeToScore(id = rec.selected) {
 /** Keys on the Record tab. Returns whether it took the key. */
 export function recordKey(e: KeyboardEvent, mod: boolean): boolean {
 	const k = e.code;
-	if (k === 'Space') togglePlay();
-	else if (mod && k === 'KeyZ') e.shiftKey ? redo() : undo();
+	if (mod && k === 'KeyZ') e.shiftKey ? redo() : undo();
 	else if (mod && k === 'KeyD') duplicateSelected();
+	else if (mod && k === 'KeyC') copySelected();
+	else if (mod && k === 'KeyX') cutSelected();
+	else if (mod && k === 'KeyV') paste();
 	else if (!mod && k === 'KeyS') splitSelected();
 	else if (!mod && (k === 'Delete' || k === 'Backspace')) deleteSelected();
 	else if (!mod && k === 'Home') rec.playhead = rec.position = 0;

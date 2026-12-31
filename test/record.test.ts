@@ -8,6 +8,8 @@ import {
 	clipNotes,
 	splitClip,
 	duplicateClip,
+	copyClip,
+	setNative,
 	trimStart,
 	trimEnd,
 	stretchEnd,
@@ -16,7 +18,8 @@ import {
 	readArrangement,
 	emptyArrangement
 } from '../src/engine/arrangement';
-import { readTake, writeTake } from '../src/engine/take';
+import { readTake, writeTake, shiftTake, type Take } from '../src/engine/take';
+import { Editor } from '../src/engine/editor';
 import { resolveMeasures } from '../src/engine/meter';
 import { emptyScore, measure } from '../src/engine/model';
 import { frac } from '../src/engine/fraction';
@@ -219,5 +222,97 @@ describe('clips', () => {
 		expect(back.clips[0]).toMatchObject({ lane: 'Y', at: 2, stretch: 1.5, take: 'k' });
 		expect(back.lanes.Y).toEqual({ offsetMs: -20, mute: true });
 		expect(back.audio).toEqual(a.audio);
+	});
+});
+
+describe('Native BPM, copies', () => {
+	const take: Take = { id: 't', bpm: 120, countIn: 0, tuning: 'drums', measure: 0, meters: [], notes: [{ on: 0, off: 0.5, beat: 0, str: 1, fret: 60, vel: 90 }, { on: 0.5, off: 1, beat: 1, str: 1, fret: 62, vel: 90 }] };
+	it("stretches a clip by native / the take's tempo, keeps its start, and clears back to its own beats", () => {
+		const c = { ...clipFor(take, 'a', 4), from: 0, to: 2 };
+		const n = setNative(c, take, 172);
+		expect(n.native).toBe(172);
+		expect(n.stretch).toBeCloseTo(172 / 120);
+		expect(n.at).toBe(4);
+		expect(clipNotes(n, take, (x) => x.fret).map((x) => x.q)).toEqual([4, 4 + 172 / 120]);
+		const cleared = setNative(n, take, null);
+		expect(cleared.stretch).toBe(1);
+		expect('native' in cleared).toBe(false);
+		// Stretched by hand, it is no longer at its Native BPM.
+		expect('native' in stretchEnd(n, 10)).toBe(false);
+	});
+	it('saves Native BPM in arrangement.xml', () => {
+		const a = emptyArrangement();
+		a.clips.push(setNative({ ...clipFor(take, 'x', 0) }, take, 90));
+		const back = readArrangement(writeArrangement(a, ['x']), ['x']);
+		expect(back.clips[0].native).toBe(90);
+		expect(back.clips[0].stretch).toBeCloseTo(0.75);
+	});
+	it('copies a clip to another place and lane with a new id', () => {
+		const c = clipFor(take, 'a', 4);
+		const k = copyClip(c, 12, 'b');
+		expect([k.at, k.lane, k.take]).toEqual([12, 'b', c.take]);
+		expect(k.id).not.toBe(c.id);
+		expect(copyClip(c, -3).at).toBe(0);
+	});
+});
+
+describe('the Render offset', () => {
+	const bar = { time: { num: 4, den: 4 }, group: [1, 1, 1, 1] };
+	const take: Take = {
+		id: 't',
+		bpm: 120,
+		countIn: 0,
+		tuning: 'drums',
+		measure: 3,
+		meters: [{ at: 0, ...bar }],
+		notes: [3.75, 4, 5].map((beat) => ({ on: beat / 2, off: beat / 2 + 0.2, beat, str: 1, fret: 60, vel: 90 }))
+	};
+	it('moves every note, in quarters and seconds', () => {
+		const s = shiftTake(take, -0.25, () => bar);
+		expect(s.shift).toBe(0);
+		expect(s.take.notes.map((n) => n.beat)).toEqual([3.5, 3.75, 4.75]);
+		expect(s.take.notes[0].on).toBeCloseTo(1.75);
+	});
+	it("starts the render at the measure the first note moves into, leaving the one it left alone", () => {
+		// A 16th early, before bar 2: a 16th later puts it on bar 2's downbeat, so the render starts a bar later.
+		const s = shiftTake(take, 0.25, () => bar);
+		expect(s.shift).toBe(1);
+		expect(s.take.notes.map((n) => n.beat)).toEqual([0, 0.25, 1.25]);
+		expect(s.take.meters[0].at).toBe(0);
+	});
+	it('takes on the measures before the take when moved earlier than its start', () => {
+		const early: Take = { ...take, notes: [{ on: 0, off: 0.2, beat: 0, str: 1, fret: 60, vel: 90 }] };
+		const s = shiftTake(early, -1, (k) => (k === 1 ? { time: { num: 3, den: 4 }, group: [1, 1, 1] } : null));
+		expect(s.shift).toBe(-1);
+		expect(s.take.notes[0].beat).toBe(2); // 3/4 before, a quarter from its end
+		expect(s.take.meters.map((m) => [m.at, m.time.num])).toEqual([
+			[0, 3],
+			[3, 4]
+		]);
+		// At the song's start there is nothing before: the notes that would fall there are left out.
+		const none = shiftTake(early, -1, () => null);
+		expect([none.shift, none.dropped, none.take.notes.length]).toEqual([0, 1, 0]);
+	});
+});
+
+describe("the song takes a file's tempo", () => {
+	it('from the bar it is dropped on, or everywhere', () => {
+		const ed = new Editor(emptyScore());
+		ed.insertMeasureAt(1);
+		ed.insertMeasureAt(2);
+		const list = [{ time: { num: 3, den: 4 }, bpm: 90, tempos: [] }];
+		ed.applyTiming(2, list);
+		expect(ed.resolved().map((m) => [m.bpm, m.time.num])).toEqual([
+			[120, 4],
+			[120, 4],
+			[90, 3]
+		]);
+		ed.undo();
+		ed.applyTiming(2, list, true);
+		expect(ed.resolved().map((m) => [m.bpm, m.time.num])).toEqual([
+			[90, 4],
+			[90, 4],
+			[90, 3]
+		]);
 	});
 });

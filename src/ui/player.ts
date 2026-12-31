@@ -13,6 +13,8 @@ import { trackTuning, partGain } from '../engine/model';
 import { openStrings } from '../engine/tunings';
 import { partNotes, type SongEvent } from '../audio/song';
 import { engine, playback, synth, setOnEngineChange, partPlaysSynth } from './synth/synth.svelte';
+import { rec, songTimeline } from './record/record.svelte';
+import { secToQ } from '../engine/timeline';
 
 let api: alphaTab.AlphaTabApi | null = null;
 let startTick: () => number = () => 0;
@@ -32,7 +34,7 @@ function playPending() {
 	clearTimeout(pendingTimer);
 	const pitches = pending;
 	pending = null;
-	if (!pitches || !api || app.playing || app.recording || !api.isReadyForPlayback) return;
+	if (!pitches || !api || app.playing || rec.recording || !api.isReadyForPlayback) return;
 	try {
 		api.playBeat(soundBeat(editor().score, pitches, editor().part));
 		ringingUntil = performance.now() + RING_MS;
@@ -94,10 +96,16 @@ export const player = {
 			if (api !== a) return;
 			if (e.state === alphaTab.synth.PlayerState.Playing)
 				playback.start(a.timePosition, a.playbackSpeed);
-			else playback.stop();
+			else {
+				playback.stop();
+				rec.scoreAt = null;
+			}
 		});
 		a.playerPositionChanged.on((e) => {
-			if (api === a) playback.position(e.currentTime, e.isSeek);
+			if (api !== a) return;
+			playback.position(e.currentTime, e.isSeek);
+			// Where the song is, for the Record tab (it shows the score's playback too).
+			if (app.playing) rec.scoreAt = secToQ(songTimeline(), e.currentTime / 1000);
 		});
 		setOnEngineChange(() => this.setGuitarVolume());
 	},
@@ -123,10 +131,11 @@ export const player = {
 		api?.stop();
 		playback.stop();
 		app.playing = false;
+		rec.scoreAt = null;
 	},
 	/** Sounds a note or chord briefly (placing or moving a note). */
 	sound(pitches: Pitch[]) {
-		if (!app.settings.soundOnEdit || app.playing || app.recording) return;
+		if (!app.settings.soundOnEdit || app.playing || rec.recording) return;
 		if (useSynth()) {
 			const ed = editor();
 			const open = openStrings(trackTuning(ed.score, ed.track));

@@ -152,9 +152,10 @@ try {
 		await button('Notate');
 		const fits = () => page.evaluate(() => { const p = document.querySelector('.panels'); return p.scrollWidth - p.clientWidth; });
 		const headings = () => page.locator('.panels h2').allInnerTexts();
-		// Recording holds the recording and velocity settings; one side tab at a time.
-		await button('Recording');
-		assert.deepEqual(await headings(), ['Recording', 'Velocity']);
+		// Recording is on the Record tab (velocity is part of Render take): Tuning and Mixer, one side tab at a time.
+		assert.deepEqual(await page.locator('.toggles button').allInnerTexts(), ['Tuning', 'Mixer']);
+		await button('Mixer');
+		assert.deepEqual(await headings(), ['Mixer']);
 		assert.equal(await fits(), 0);
 		await button('Tuning');
 		assert.deepEqual(await headings(), ['Tuning']);
@@ -222,10 +223,10 @@ try {
 		const { readFile } = await import('node:fs/promises');
 		assert.equal((await readFile(await m.path())).subarray(0, 4).toString(), 'MThd');
 	});
-	await check('the top bar keeps the transport centred: one row, then the tabs and project below it, then a row each', async () => {
+	await check('the top bar: tabs, the song name and the file buttons above the transport, the name centred on it', async () => {
 		const box = (sel) => page.locator(sel).first().boundingBox();
 		// 110% text. Widths in between pick by measuring; these are well inside each layout.
-		for (const [width, layout, folded] of [[2400, 'one', false], [1440, 'two', false], [900, 'two', true], [720, 'three', false]]) {
+		for (const [width, layout, folded] of [[2400, 'two', false], [1440, 'two', false], [900, 'three', false], [720, 'three', true]]) {
 			await page.setViewportSize({ width, height: 900 });
 			await page.waitForTimeout(150);
 			const got = await page.evaluate(() => {
@@ -235,13 +236,16 @@ try {
 			assert.deepEqual(got, { layout, folded, overflow: false }, `at ${width}`);
 			const [bar, t, tabs, name, file] = [await box('.bar'), await box('.transport'), await box('.tabs'), await box('.title .name'), await box('.file')];
 			assert.ok(Math.abs(t.x + t.width / 2 - (bar.x + bar.width / 2)) < 2, `transport centred at ${width}`);
-			if (layout !== 'one') assert.ok(tabs.y > t.y + t.height - 2, `tabs below the transport at ${width}`);
-			assert.ok(Math.abs(name.y + name.height / 2 - (file.y + file.height / 2)) < 4, `name on the buttons' row at ${width}`);
+			assert.ok(Math.abs(name.x + name.width / 2 - (t.x + t.width / 2)) < 1, `the name's middle is the transport's at ${width}`);
+			assert.ok(tabs.y + tabs.height - 2 < t.y && name.y + name.height - 2 < t.y, `the transport below the tabs and the name at ${width}`);
+			assert.ok(Math.abs(file.y + file.height / 2 - (tabs.y + tabs.height / 2)) < 6, `the file buttons on the tabs' row at ${width}`);
+			if (layout === 'two') assert.ok(Math.abs(name.y + name.height / 2 - (tabs.y + tabs.height / 2)) < 6, `name on the tabs' row at ${width}`);
+			else assert.ok(name.y > tabs.y + tabs.height - 2, `name on its own row below the tabs at ${width}`);
 			assert.ok(file.x + file.width <= bar.x + bar.width, `buttons inside the bar at ${width}`);
 			if (process.env.SHOTS) await page.locator('.bar').screenshot({ path: `${process.env.SHOTS}/bar-${width}.png` });
 		}
-		// Folded (900 px wide): New, Open, Save and Save As are in the File menu, not on the bar.
-		await page.setViewportSize({ width: 900, height: 900 });
+		// Folded (720 px wide): New, Open, Save and Save As are in the File menu, not on the bar.
+		await page.setViewportSize({ width: 720, height: 900 });
 		await page.waitForTimeout(150);
 		assert.equal(await page.getByRole('button', { name: 'Save As', exact: true }).count(), 0, 'the buttons are hidden');
 		await page.getByRole('button', { name: 'File', exact: true }).hover();
@@ -260,11 +264,11 @@ try {
 		const tw = async () => (await box('.transport')).width;
 		const before = await tw();
 		for (const r of ['count-in', 'recording']) {
-			await page.evaluate((r) => (window.sos.app.recording = r), r);
+			await page.evaluate((r) => (window.sos.record.rec.recording = r), r);
 			await page.waitForTimeout(50);
 			assert.equal(await tw(), before, `same width while ${r}`);
 		}
-		await page.evaluate(() => (window.sos.app.recording = false));
+		await page.evaluate(() => (window.sos.record.rec.recording = false));
 		await page.setViewportSize({ width: 1440, height: 860 });
 		await page.waitForTimeout(150);
 		assert.equal(await page.getByRole('button', { name: 'Save As', exact: true }).count(), 1, 'buttons again when there is room');

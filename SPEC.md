@@ -105,8 +105,9 @@ Our own lean XML is the source of truth. Every view (notation, tab, playback, .g
 A top transport bar, the score in the middle, and toggleable panels on the right. The transport takes its look from Ableton.
 
 - **Top bar:** BPM, time signature (with grouping), Record, Play, Stop. Both BPM and time signature apply from the selected measure on, since the source allows changes mid-song.
-- **Top bar layout:** the transport (BPM to Click) is always centred. On a wide window everything is one row: window tabs, transport, then the project name and file buttons. When that doesn't fit, the transport has the top row to itself and the tabs and project share the row below; on the narrowest windows the tabs and project get a row each. When their row is too narrow, New, Open, Save and Save As fold into a **File** menu beside Export. The layout is picked by measuring the groups, so text size and the song's name are allowed for.
-- **Right panels (each toggles open and closed):** Recording settings, Velocity, Tuning.
+- **Top bar layout:** from the top: the window tabs, the song's name and the file buttons, then the transport (BPM to Click) on the bottom row, centred, with the song's name centred above it (the same middle). On a wide window the tabs, the name and the file buttons share the top row. When that doesn't fit, the tabs and the file buttons share the top row and the name has the next row to itself; on the narrowest windows the file buttons get a row of their own too. When their row is too narrow, New, Open, Save and Save As fold into a **File** menu beside Export. The layout is picked by measuring the groups, so text size and the song's name are allowed for.
+- **One transport.** Record, Play, Stop and Space act on whatever is playing (the score, or the Record tab's arrangement), from any window tab, and what is playing keeps playing when the tab changes; with nothing playing, Play starts the tab in front's (the arrangement on Record, the score elsewhere). Recording always happens on the Record tab: Record on Notate or Tab goes there and records from the selected measure.
+- **Right panels (each toggles open and closed):** Tuning, Mixer. While a take is being rendered, Render take (with Velocity in it) has the side to itself.
 - **Theme:** every color is a CSS variable in one global stylesheet. Themes swap the variable set. Default theme is dark (“night”).
 - **Spacing:** fluid space scale from [Utopia](https://utopia.fyi/space/calculator?c=360,18,1.2,1240,20,1.25,5,2,&s=0.75%7C0.5%7C0.25,1.5%7C2%7C3%7C4%7C6,s-l&g=s,l,xl,12): 18px base at 720px wide, 20px base at 1920px wide. Grid uses s, l, xl with 12 columns.
 
@@ -117,7 +118,7 @@ A top transport bar, the score in the middle, and toggleable panels on the right
 3. **Synth Engine:** empty in v1.0. Playback runs through alphaTab until our own engine exists.
 4. **Settings:** MIDI device, theme, default grouping size, other preferences.
 
-The Recording, Velocity, and Tuning panels open on the right of Notate and Tab.
+The Tuning and Mixer panels, and Render take, open on the right of Notate and Tab.
 
 ### Themes
 
@@ -433,7 +434,7 @@ Recording captures exact timing into a take file. Turning a take into notation i
 - **Accents:** velocity above a threshold marks the note accented. Hammer-ons and pull-offs are never marked accented: in Synth Mode they reuse the velocity of the last strum.
 - **Defaults need experiments first:** log what the Mustang actually sends in Strum and Synth Mode before setting chord window, legato detection, and accent threshold.
 
-Recording works in both Notate and Tab. The score doesn’t update while recording; the render step opens when recording stops. This keeps display work from adding lag to MIDI input.
+Recording happens on the Record tab (Record on Notate or Tab goes there, from the selected measure). The score doesn’t update while recording; a recording becomes a clip, and Write to score opens the render step. This keeps display work from adding lag to MIDI input.
 
 ### Take files
 
@@ -462,17 +463,19 @@ A render panel opens after recording, with the notation previewed live as settin
 - **With several grids,** each beat picks the grid that fits its notes best, with a bias toward the simpler one, so straight passages don’t turn into needless triplets.
 - **Note lengths:** keep the played note-offs, or extend each note to the next one (legato).
 - **Re-render:** committed notes remember their take. Selecting them and choosing Re-render reopens the panel with the same take.
+- **Offset:** a knob from −1 to +1 measure (of the measure the render starts at), continuous, 0 by default, with ±1/16 buttons. Every note moves by it and the preview follows as it turns, so a take that starts a little early can be pushed onto the beat. The render starts at the measure the first note lands in, leaving the measures it moved out of alone. Committed with an offset, the moved take is kept as a take of its own (so Re-render brings it back).
+- **Chord window (ms)** and **Velocity** are in the panel, previewed live. The grids and commit mode of a first render are the next one's defaults.
+- **The panel has the side to itself** while it is open: Tuning and Mixer can't open beside it.
 
-### Recording settings panel
+### Recording settings
 
-- Default render grid (pre-selected when the render panel opens)
-- Count-in length, metronome on/off and volume, accent on group starts
-- Chord window (ms)
-- Commit mode: overwrite or merge at the cursor
+The Recording side panel is gone (recording is on the Record tab). Count-in is on the Record tab's toolbar; the click's
+volume, its accent on group starts and the legato window are in Settings › Recording; the Click checkbox stays in the
+top bar; chord window, grids and commit mode are in Render take.
 
-### Velocity panel
+### Velocity
 
-Modelled on Ableton’s Velocity MIDI effect: an input range, an output range, and a curve between them, drawn as a graph. One threshold line on the output splits accented from normal notes. A live meter shows each incoming hit against the line.
+Part of Render take. Modelled on Ableton’s Velocity MIDI effect: an input range, an output range, and a curve between them, drawn as a graph. One threshold line on the output splits accented from normal notes. A live meter shows each incoming hit against the line.
 
 ## Tunings
 
@@ -566,28 +569,44 @@ arrangement after Ableton Live's, for recording, importing and arranging takes b
 - **Recordings stay apart from the score.** A take keeps its exact timing in its own file (takes/<id>.xml); a clip
   says which part of which take plays where; the arrangement is arrangement.xml beside score.xml. Nothing reaches the
   score until a clip is written into it (quantized), a separate step.
-- **Layout:** a ruler of bar numbers (click: the playhead), an **audio lane**, then a **lane per instrument** in its
+- **Layout:** a ruler of bar numbers (click: the playhead; drag down to zoom in, up to zoom out, sideways to scroll, as in Ableton), an **audio lane**, then a **lane per instrument** in its
   colour. Lane headers: Arm (●, record into it and hear MIDI through its instrument), Mute (M), and an **Offset** knob
   (−200 … +200 ms) that plays the lane, and writes it to the score, that much later or earlier, to undo a steady
   latency. Time runs left to right in bars and beats; positions are quarter notes, so **MIDI keeps its beats when the
   tempo changes** and the audio keeps its time in seconds.
-- **Transport:** on this tab the top bar's Record, Play and Stop act on the arrangement from its playhead (Space too).
-  Count-in and Click as in the score. **Follow** scrolls with the sound. The position shows bar.beat.sixteenth.
+- **Transport:** on this tab the top bar's Record, Play and Stop act on the arrangement from its playhead (Space too),
+  and the score's playback, started on Notate, shows here too. Count-in (toolbar) and Click. The line where the sound
+  is takes the text colour; it is red only while recording. **Follow** rides along with the sound: the line travels to
+  40% of the way across, then stays put while the bars glide under it, every frame (no jumps); scrolling sideways by
+  hand stops following. The position shows bar.beat.sixteenth.
+- **Overview:** a strip under the lanes shows the whole song, with the part in view as a box: drag the box to scroll,
+  its edges to zoom, or click beside it to go there.
 - **Grid, after Ableton:** **Adaptive** (Widest … Narrowest: the grid gets finer as you zoom in) or **Fixed** (8 Bars
-  … 1/32, or Off), and **Triplet**. Moving, trimming and stretching snap to it; Alt holds off the grid. Zoom with + / −
-  or Mod+scroll.
+  … 1/32, or Off), and **Triplet**. Moving, trimming and stretching snap to it; Mod holds off the grid. Zoom with + / −,
+  Mod+scroll, the ruler or the overview.
 - **Clips:** drag to move (also to another lane); drag an edge to trim; the corner handles of a selected clip
-  **stretch** it from either end; **S** splits at the playhead; **Mod+D** duplicates; **Delete** removes (the take
-  stays). The Record tab has its own undo (Mod+Z, Mod+Shift+Z). A clip draws its notes as a small piano roll.
+  **stretch** it from either end; **Alt-drag** moves a copy; **S** splits at the playhead; **Mod+C / Mod+X / Mod+V**
+  copy, cut and paste (at the playhead, in the lane last clicked; the playhead moves to the copy's end); **Mod+D**
+  duplicates; **Delete** removes (the take stays). Right-click a clip for all of these and **Split here**; right-click
+  a lane to paste there. The Record tab has its own undo (Mod+Z, Mod+Shift+Z). A clip draws its notes as a small piano
+  roll.
+- **The selected clip** shows below: its name, start and length, and **Native BPM**: the tempo its notes were really
+  played at. Typed in, the clip stretches by native / the take's own tempo (the file's, or the song's when recorded),
+  so each of those beats is one of the song's: a 172 BPM take in a 120 BPM song plays 43% longer, at 0.698 speed.
+  Cleared, the notes play their own beats again. Stretching by hand clears it.
 - **MIDI files:** drop .mid files on a lane, or Import MIDI… (the armed lane, at the playhead). Every track's notes go
   into one clip, stored with their exact MIDI pitches. A file whose tempo or meter differs from the song's there asks
-  (as Ableton's Arrangement asks whether to import a file's tempo and time signature):
-  - **Use the file's tempo and meter:** the song takes them on from the bar it's dropped on; the notes keep their
-    beats and so their timing;
-  - **Fit it to the song:** the notes keep their beats at the song's tempo;
-  - **Keep its timing exact:** the notes keep their seconds, wherever that falls in the song's bars.
+  whether the song should take its tempo (as Ableton's Arrangement asks whether to import a file's tempo and time
+  signature):
+  - **Yes, everywhere:** the whole song takes the file's opening tempo, and from the bar it's dropped on its meters and
+    tempo changes too; the notes keep their beats and so their timing;
+  - **Yes, from bar N on:** the same, but only from the bar it's dropped on;
+  - **No:** the song keeps its tempo; the notes keep their beats and play at the song's tempo (Native BPM can change
+    that later).
 - **Recording:** Record counts in and records the MIDI input into the armed lane from the playhead while the other
-  lanes and the audio play. A Mustang's takes keep their strings and frets; a keyboard's keep exact pitches.
+  lanes and the audio play. A Mustang's takes keep their strings and frets (and its hammer-ons and pull-offs, by the
+  same rule as before), and keep them when written to the score; a keyboard's keep exact pitches. A note up to an 8th
+  before the first downbeat is on it.
 - **Audio lane:** one audio file (drop it, or Audio file…), drawn as a waveform, dragged to move it in time, with Level,
   Mute and ×. Saved in sounds/ as `audio-<name>`.
 - **Write to score…** (or double-click a clip): the clip's notes as the song places them (offset, trim and stretch
