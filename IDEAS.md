@@ -13,6 +13,12 @@ Features we might build later. Nothing here is decided or scheduled; when one is
 | [5. Visual overhaul: art in the margins](#5-visual-overhaul-art-in-the-margins) | Ornaments built; scenes set aside | Art covering music or controls; licences for the art |
 | [6. Record tab, and MIDI keyboard recording](#6-record-tab-and-midi-keyboard-recording) | First version built 2026-12-29 (the Record tab); see SPEC.md | Keeping the tab's timeline and the score's measures in step |
 | [7. Drums: a Drum Sampler with 64 pads](#7-drums-a-drum-sampler-with-64-pads) | Built 2026-12-29 | |
+| [8. Octave lines (8va / 8vb) for notes far off the staff](#8-octave-lines-8va--8vb-for-notes-far-off-the-staff) | 3/10 | Lines that flicker on and off note by note |
+| [9. Save as PDF, with the theme's flowers](#9-save-as-pdf-with-the-themes-flowers) | 4/10 | Flowers that print badly or crowd the music |
+| [10. Spacing sliders for Notate and Tab](#10-spacing-sliders-for-notate-and-tab) | 2/10 | Very tight spacing letting symbols collide |
+| [11. Community library: share songs and presets online](#11-community-library-share-songs-and-presets-online) | 8/10 | Privacy, moderation and the rights to shared samples |
+| [12. Drum Synth: pads that make their own sound](#12-drum-synth-pads-that-make-their-own-sound) | 4/10 | Sounds that are easy to build but hard to make good |
+| [13. Muff fuzz and envelope filter effects](#13-muff-fuzz-and-envelope-filter-effects) | 4/10 (Muff), 3/10 (envelope filter) | A fuzz that sounds thin or fizzy, not like the pedal |
 
 Suggested order: 1, 3a, then a small VST3 prototype before committing to 3b.
 
@@ -503,3 +509,296 @@ This replaces the "lowest pad start on C3" in the request.
 - Does a drums instrument keep the Preset card (save a whole kit as a preset)?
 - How are drum parts shown on Notate (see Notation above), and is the Tab page hidden for them?
 - Per-pad tune, pan, or reverse: not asked for; add later if wanted.
+
+## 8. Octave lines (8va / 8vb) for notes far off the staff
+
+Asked 2026-12-31.
+
+**As written**
+
+> What if notes that were more than 5 semitones above or below the staff line could be written with the "+1 octave" or
+> "-1 octave" that I've seen in sheet music... does AlphaTab permit that? I've seen some notation for when notes are
+> above or below the staff by an octave, maybe this can be easily added to our app
+
+**What alphaTab offers**
+
+- Yes. Every beat has an `ottava` setting (8va, 8vb, 15ma, 15mb, or regular), and alphaTab draws the "8va" mark with its
+  dashed line over the run of beats that share it, writes those notes an octave lower or higher on the staff, and
+  plays them at their real pitch. A clef can carry one too. So this is mostly a matter of choosing which beats get it,
+  in the adapter (`src/engine/adapter`), which already sets the clef (treble or bass) per part.
+- Tab is unaffected: frets don't change.
+
+**How it could work**
+
+- Automatic, on the Notate staff only: a run of notes that sits mostly high above the staff gets 8va (and far below gets
+  8vb, which on guitar will be rare: guitar music is already written an octave up, so the low E is three ledger lines
+  below the treble staff, while the 24th fret on the top string is five above).
+- "More than 5 semitones" off the staff is a few ledger lines. A rule in ledger lines is easier to reason about: for
+  example, switch on when a note needs 3 or more ledger lines (above the high A, or below the low E on treble), and
+  keep it on through the phrase.
+- To stop flicker: decide per phrase, not per note. Start the line at the first far note and keep it while the notes
+  stay high, ending it at a rest or when the notes come back near the staff for, say, a beat or more. Never start one
+  for a single note in passing.
+- Maybe a per-part or per-score setting (Automatic / Off), and later a way to force it on or off for a selection.
+- Notes inside the line are drawn an octave lower, so editing by mouse on the staff (placing a note by its line or
+  space) has to account for the shift. Check click placement and the arrow keys inside an 8va run.
+- Export: MusicXML has octave-shift; check what our export writes.
+
+**Main risk**
+
+Lines that switch on and off note by note, which is harder to read than ledger lines. The phrase rule above is the
+guard; test it on fast runs that cross the threshold.
+
+## 9. Save as PDF, with the theme's flowers
+
+Asked 2026-12-31.
+
+**As written**
+
+> Is it possible to add export .pdf like just exporting the sheet music itself as a printable .pdf / saving as .pdf
+> (just worry bout save as .pdf for now don't send to printer) with the name of the song at the top of the sheet? It
+> would also be really cool to add the flower decals to the sheet music itself, like how we have these beautiful flower
+> decals beside the sheet music, if those could be on the printed documents... maybe we just do white sheet with black
+> notes and whatever color flowers are currently present in the theme.
+
+**What we have to work with**
+
+- Electron can turn a page into a PDF itself (`webContents.printToPDF`): paper size, margins, portrait, page breaks, all
+  without a printer. The main process already shows save dialogs (`project:choose-save` in `electron/main.cts`), so a
+  "PDF" entry in the Export list can ask where to save and write the file. Only the desktop app; the browser build would
+  need another way (or not have it).
+- alphaTab can lay a score out for paper: its own `print()` opens a popup with an A4-width layout (scale 0.8, stretch
+  0.8, lazy loading off). We'd do the same thing ourselves in a hidden window or off-screen element, so we control the
+  page: render the score at A4 width with a light theme (black notes on white, whatever the app's theme is), add a
+  title, then print that to PDF.
+- The flowers are SVG files per theme in `src/assets/art`: the corner flourishes (`corner-tl/tr/bl/br.svg`, drawn
+  round the sheet in ScoreView) and the margin vines (`vine-l-<theme>.svg`, `vine-r-<theme>.svg`, in App.svelte). The
+  PDF page can use the current theme's vines and corners on a white page, as asked.
+
+**How it could work**
+
+- **Export › PDF**: a save dialog with the song's name as the file name, then a PDF of the score.
+- Each page: white paper, black notation, the song's name at the top of page 1 (maybe the tempo under it), page numbers
+  at the foot. Flowers from the current theme: corners on every page, the vines in the side margins, kept clear of the
+  staves.
+- What's on it: the part on screen, or every part (as "All instruments" shows them)? And notation, tab, or both (the
+  part's Notate and Tab views)?
+- A setting or a checkbox in the export: flowers on or off (for plain printing).
+
+**To decide**
+
+- Paper: A4, US Letter, or a choice (and remembered)?
+- Which parts and views go in, and is it one PDF per part?
+- Do the flowers keep their theme colour on white, or does each theme need a version that reads well on white paper
+  (the dark themes' flowers are drawn for a dark page)?
+
+**Main risk**
+
+Flowers that crowd the music or print muddy. Keep them in the margins, and check each theme's colours on white.
+
+## 10. Spacing sliders for Notate and Tab
+
+Asked 2026-12-31.
+
+**As written**
+
+> is it possible to make the notes on "notate" and "tab" grouped closer together or spaced further apart? If there was a
+> slider for global "tightness", one for notate and one for tab, that would be awesome. Not sure what alphatab has.
+
+**What alphaTab offers**
+
+- `display.stretchForce` (default 1): how tightly or loosely the music is packed. Lower is tighter, higher looser, so
+  more or fewer bars fit on a line. This is the "tightness" asked for.
+- `display.spacingRatio` (default √2, clamped to 1.2–2.0): how much more room a longer note gets than a shorter one
+  (Dorico's √2, MuseScore's 1.5, Finale's 1.618). A second knob, probably not needed in the app.
+- Notate and Tab are drawn separately (ScoreView renders one view at a time), so each can have its own value: a
+  "Spacing" slider for Notate and one for Tab, in Settings › Appearance, saved with the settings. Zoom
+  (`display.scale`, the − and + on the palette) is separate: it makes everything bigger, where spacing changes only
+  the gaps.
+
+**To decide**
+
+- The range: something like 0.5 (tight) to 1.5 (loose), default 1.
+- Where: Settings only, or also on the palette next to Zoom?
+
+**Main risk**
+
+Small. Very tight values can make accidentals, fingerings and lyrics crowd; check the low end on busy bars before
+settling on the range.
+
+## 11. Community library: share songs and presets online
+
+Asked 2026-12-31. Wanted before a public release.
+
+**As written**
+
+> Also, I would someday like, before releasing this, to make a forum aspect of this where users can save songs and
+> instrument presets to a global user thing like with Spore. I have an AWS account so it would just involve writing
+> songs there and reading from there as well. We would have to manage privacy and permissions and stuff but... could be
+> cool. Like a cloud storage / save setting.
+
+**What it would be**
+
+Two things that share an account and storage, and could be built in this order:
+
+1. **Cloud saves (private):** a song or preset saved to your account, to open on another computer or keep as a backup.
+   Only you can see it.
+2. **Community library (public, the Spore part):** you publish a song or preset; anyone can browse, search, preview and
+   download it into their own app, with your name on it. Ratings or likes, and "made from" credit when someone
+   publishes their own version of yours.
+
+**What gets uploaded**
+
+- A **song** is a project folder: the score, the arrangement and takes, `synth.json`, and copies of the samples it
+  loaded in `sounds/`. Uploaded as one zip.
+- A **preset** is a small text file that refers to samples in the library by name, so sharing one means sending its
+  samples with it (or only allowing presets built on the app's own sounds).
+
+**On AWS, one usual setup**
+
+- **Accounts:** Cognito (sign up, sign in, password reset, sign in with Apple or Google).
+- **Files:** S3. The app never holds AWS keys; it asks our API for a short-lived upload or download link (a presigned
+  URL) for one file.
+- **Listings:** DynamoDB (or a small database) for titles, authors, tags, ratings and who may see what.
+- **API:** API Gateway and Lambda: publish, unpublish, list, search, rate, report, delete my account.
+- Cost is small for a small user base (storage and downloads); set a budget alarm, and a size limit per upload.
+
+**Privacy and permissions**
+
+- Private by default. Publishing is a separate, explicit step, and you can unpublish or delete at any time.
+- Deleting your account deletes your files and listings (needed for GDPR and app store rules), and the privacy policy
+  says what's stored.
+- Downloads open as a copy; nothing published can be changed by anyone but its author.
+
+**Moderation and rights**
+
+- A report button, a way for the owner to hide a listing, and terms of use that people accept before publishing.
+- **Samples are the hard part.** A shared preset or song may carry samples the uploader has no right to share
+  (ripped from a commercial library or a record). Options: share only presets that use the app's own sounds; or allow
+  samples but require the uploader to confirm they own them, and take down on request (DMCA). The app's own samples need
+  clearing first anyway (release.md).
+- "The app's own sounds only" doesn't mean no drums: the built-in drums are planned as the owner's own recordings of
+  their DrumBrute Impact (release.md, Samples), and a drum synth (idea 12) would add drums made from nothing at all.
+- Songs can be someone else's music (a transcribed cover). Many tab sites live with this, but it needs a policy.
+
+**To decide**
+
+- Cloud saves first, the community library first, or both together?
+- Samples in shared presets: allowed, or only the app's own sounds?
+- Paid: the owner's plan (2026-12-31) is the app bought once and the cloud as a monthly or yearly subscription, staged
+  so it's fair for what people get (release.md, Distribution and money). What's free and what's paid is still open.
+- Comments and a forum, or only listings and ratings? Comments need much more moderation.
+
+**Main risk**
+
+Not the code but running it: accounts, privacy, moderation and rights to shared samples. Worth building after the
+release checks in release.md are settled (licences, bug reports), and the backend for bug reports could be built on
+the same AWS setup.
+
+## 12. Drum Synth: pads that make their own sound
+
+Asked 2026-12-31.
+
+**Before building: a research pass.** The owner's plan: send an agent across the web to read in detail how many drum
+synths work (circuits and plugins: the 808, 909 and CR-78, the DrumBrute Impact, Vermona DRM, Elektron Analog Rytm,
+Sonic Charge Microtonic, Ableton's Drum Synths, Bitwig's drum devices and others), then combine it into one design that
+fits our engine: the voices, the knobs, and what each does to the sound. Write it like suggestions.md, citing a source
+for every claim, and add the result here before any code.
+
+**The owner's chain:** DrumBrute Impact → Big Muff → (sometimes) an envelope filter, which "sounds amazing". Both effects
+are idea 13, so synth drums (and the DrumBrute recordings) can go through the same chain in the app.
+
+**Why**
+
+Drums that need no samples at all: nothing to license, nothing to ship, and presets that can always be shared in the
+community library (idea 11). A choice of sound, not a legal need, if the DrumBrute recordings (release.md) work out.
+
+**What we have to build on**
+
+The Drum Sampler (idea 7) already has 64 pads, each with a filter, a filter envelope, an amp envelope, gain, banks,
+presets, and playback through the Synth Engine and the master effects. The waveform synth has oscillators, FM and AM,
+and the reverb already makes noise. So a drum synth is mostly new sound sources inside a pad, with the rest reused.
+
+**How it could work**
+
+- Each pad's source: **Sample** (as now) or **Synth**. A synth pad has a few voices to choose from, as on analog drum
+  machines:
+  - **Kick and toms:** a sine (or triangle) whose pitch falls fast from high to its note (a pitch envelope: start, end,
+    time), plus a short click and some drive.
+  - **Snare:** a tuned body (one or two sines) and a noise burst through a band-pass, with a balance knob ("snappy").
+  - **Hi-hats and cymbals:** six square waves at clashing frequencies (the 808's metallic sound) or noise, through a
+    high-pass, with open and closed decay. Closed hat cuts off open hat (a choke group).
+  - **Clap:** three or four quick noise bursts and a tail.
+  - **Free:** oscillator plus noise, both with pitch envelopes, for anything else.
+- Knobs per voice: tune, decay, pitch sweep, tone, noise amount, drive; the pad's filter and envelopes still apply.
+- New pieces of the engine: a noise source (white, maybe pink), a pitch envelope, the metallic oscillator bank, a
+  multi-burst trigger, choke groups, and drive (a wave shaper).
+
+**Difficulty compared with the Synth Engine**
+
+About 4/10, against roughly 7/10 for the Synth Engine as built. Most of the hard parts are done: voice scheduling
+against the score, envelopes, filters, the pads screen, presets, saving with the song. The work is the new sources,
+the knobs for each voice, and the hard part, tuning the defaults so each voice sounds good out of the box (an 808-style
+kick that is easy to build but takes care to make full and clean). A first version (kick, snare, hats, clap) is a few
+days; more voices and a drive or saturation stage on top.
+
+**To decide**
+
+- The owner's signal-chain ideas: which voices, which knobs, and any processing (drive, compression, bit-crush)
+  modelled on their gear.
+- Synth pads inside the Drum Sampler (a source switch per pad), or a separate "Drum Synth" instrument?
+- A factory kit of synth drums, so a new drum part sounds right away?
+
+## 13. Muff fuzz and envelope filter effects
+
+Asked 2026-12-31.
+
+**As written**
+
+> I also usually plug my arturia drumbrute through the big muff fuzz pedal I own and then sometimes additionally
+> through an envelope filter, and that shit sounds amazing. So I'd definitely want to include a big muff pedal effect
+> (probably add to existing pedal as 'muff' and give tone, sustain controls like the big muff does. You'd have to get
+> the algorithm right though for distortion) and an envelope filter, if we decide to go that route.
+
+**Muff: a fourth Pedal type**
+
+- The Pedal effect (`src/audio/fx.ts`) has Overdrive, Distortion and Fuzz; add a fourth type with the Big Muff's
+  controls: **Sustain** (gain), **Tone** and **Volume**. The other Pedal knobs (Bass, Mid, Treble) could hide for it, as
+  the real pedal has one Tone knob.
+- The circuit, to model stage by stage (well documented; ElectroSmash's analysis of the Big Muff Pi is the usual
+  reference, to be checked and cited when built):
+  1. An input booster.
+  2. **Two clipping stages in a row**, each a transistor gain stage with a pair of diodes clipping both sides softly and
+     evenly. Two stages are what give the Muff its smooth, compressed, long sustain, unlike the Fuzz type's single
+     lopsided stage.
+  3. **The tone stack:** a passive low-pass and high-pass blended by the Tone knob. The two overlap with a dip around
+     1 kHz between them, so every setting has the Muff's scooped mids: dark and thick at one end, bright at the other.
+  4. An output recovery stage (Volume).
+- In Web Audio: two oversampled wave shapers (the Pedal already clips 4× oversampled) with filters between and around
+  them, for the coupling capacitors' low cut and the stages' high roll-off, then the tone stack as two filters mixed by
+  Tone. Getting it right means matching the real curves: compare against recordings of the owner's pedal (a sine sweep
+  and a DrumBrute loop through it) before calling it done.
+- Naming: "Big Muff" is Electro-Harmonix's trademark (and "Muff" is closely tied to them). In a sold app, call it
+  something generic like "Thick Fuzz" or "Sustain Fuzz", and describe it without their name.
+
+**Envelope filter: a new effect**
+
+- An auto-wah, as on the Mu-Tron III or EHX Q-Tron: the louder you hit, the further a resonant filter sweeps.
+- Controls: **Sensitivity** (how far a hit sweeps), **Range** (the lowest and highest frequency), **Resonance** (Q),
+  **Direction** (up or down), **Attack** and **Decay** (how fast it follows), **Mode** (low-pass, band-pass, high-pass),
+  **Mix**.
+- In Web Audio: an envelope follower (rectify the signal, smooth it with a low-pass) fed into a filter's frequency
+  AudioParam, so it runs on the audio clock with no polling. For drums, a sharper option: let each note-on trigger the
+  sweep, so every hit gets the same quack.
+- It goes in the chain like the others, so it can sit after the Muff, as in the owner's chain.
+
+**To decide**
+
+- Effects now act on a song's sound as a whole (the waveform synth and sampler together). The owner's chain is for the
+  drums only: does each part need its own chain (an insert per instrument), or is one chain enough?
+- Does the Drum Sampler's output go through the chain? Check, and decide.
+
+**Main risk**
+
+A fuzz that sounds thin or fizzy instead of thick. Aliasing (the oversampling helps) and the tone stack's curves are
+where it usually goes wrong; tune by ear against the real pedal.
